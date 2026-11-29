@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pokémon GO Search String Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef6f3; --surface:#ffffff; --ink:#12302b; --muted:#56706a; --line:#d3e3de;
+  --accent:#0d7a6b; --accent-soft:#d6f0ea; --on-accent:#ffffff;
+  --not:#b3261e; --not-soft:#fbe4e1; --field:#f5faf8; --warn:#9a5b00;
+  --display:"Chakra Petch","Trebuchet MS",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1f1c; --surface:#172c28; --ink:#e6f4f0; --muted:#9dbab3; --line:#284540;
+    --accent:#4fd6c0; --accent-soft:#17443d; --on-accent:#06231e;
+    --not:#ff8a80; --not-soft:#4a1f1c; --field:#12241f; --warn:#ffc266;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1f1c; --surface:#172c28; --ink:#e6f4f0; --muted:#9dbab3; --line:#284540;
+  --accent:#4fd6c0; --accent-soft:#17443d; --on-accent:#06231e;
+  --not:#ff8a80; --not-soft:#4a1f1c; --field:#12241f; --warn:#ffc266;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.4}
+.wrap{max-width:560px;margin:0 auto;padding:0 14px 40px}
+button{font-family:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Sticky output: the "search bar" */
+.out{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:12px 0 10px;border-bottom:1px solid var(--line)}
+.out h1{font:700 18px var(--display);margin:0 0 8px}
+.bar{display:flex;gap:8px;align-items:stretch}
+.bar textarea{flex:1;min-width:0;resize:none;height:64px;font:15px/1.35 var(--mono);color:var(--ink);background:var(--surface);border:1.5px solid var(--accent);border-radius:12px;padding:9px 11px;overflow-wrap:anywhere}
+.bar .btns{display:flex;flex-direction:column;gap:6px}
+.copy{flex:1;font-weight:600;font-size:15px;color:var(--on-accent);background:var(--accent);border:0;border-radius:10px;padding:0 16px;min-width:84px}
+.reset{font-weight:600;font-size:13px;color:var(--muted);background:transparent;border:1.5px solid var(--line);border-radius:10px;padding:5px 10px}
+.meta{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--muted);margin-top:6px}
+.meta .reads{flex:1;min-width:0}
+.meta .len.over{color:var(--warn);font-weight:600}
+
+h2{font:600 17px var(--display);margin:22px 0 8px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:12px}
+.legend b{display:inline-block;padding:1px 8px;border-radius:999px;font-weight:600;margin-right:4px}
+.legend .i{background:var(--accent);color:var(--on-accent)} .legend .x{background:var(--not-soft);color:var(--not);text-decoration:line-through}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:15px;min-height:40px;padding:6px 13px;border-radius:999px;border:1.5px solid var(--line);background:var(--field);color:var(--ink)}
+.chip[data-s="1"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.chip[data-s="2"]{background:var(--not-soft);border-color:var(--not);color:var(--not);font-weight:600;text-decoration:line-through}
+.presets .chip{border-color:var(--accent);color:var(--accent);background:var(--surface);font-weight:600}
+
+.mode{display:inline-flex;border:1.5px solid var(--line);border-radius:999px;overflow:hidden;font:500 12.5px var(--body)}
+.mode button{border:0;background:transparent;color:var(--muted);padding:5px 11px;min-height:30px}
+.mode button[aria-pressed="true"]{background:var(--accent-soft);color:var(--ink);font-weight:600}
+
+.rows{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:1fr 84px 84px;gap:8px;align-items:center}
+.row.text{grid-template-columns:1fr}
+.row label,.row .lab{font-size:14.5px}
+.row .lab small,.row label small{display:block;font-size:12.5px;color:var(--muted)}
+input[type=number],input[type=text],select{width:100%;min-height:42px;font:15px var(--body);color:var(--ink);background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:6px 9px}
+input[type=text]{font-family:var(--mono)}
+.row.text input{margin-top:4px}
+.lib details{background:var(--surface);border:1px solid var(--line);border-radius:14px;margin-bottom:8px}
+.lib summary{font:600 15px var(--body);padding:13px 12px;cursor:pointer;min-height:44px}
+.lib summary small{font-weight:400;color:var(--muted);margin-left:6px}
+.sample{border-top:1px solid var(--line);padding:10px 12px}
+.sample .nm{font-weight:600}
+.sample .ds{font-size:13px;color:var(--muted)}
+.sample code{display:block;font:13px/1.35 var(--mono);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:6px 0;max-height:4.4em;overflow:auto;overflow-wrap:anywhere}
+.sample .act{display:flex;gap:8px;align-items:center}
+.sample .act button{font-weight:600;font-size:14px;min-height:38px;padding:6px 14px;border-radius:10px}
+.sample .cp{color:var(--on-accent);background:var(--accent);border:0}
+.sample .use{color:var(--accent);background:transparent;border:1.5px solid var(--accent)}
+.sample .n{margin-left:auto;font-size:12.5px;color:var(--muted)}
+.dexbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.dexbar .count{margin-left:auto;font:600 14px var(--display);color:var(--muted)}
+.mini{font-size:13.5px;font-weight:600;min-height:36px;padding:5px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--field);color:var(--ink)}
+.mini[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent)}
+.mini.x[aria-pressed="true"]{background:var(--not-soft);border-color:var(--not);color:var(--not)}
+.dexgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;max-height:330px;overflow-y:auto;margin-top:10px;padding:2px}
+.mon{display:flex;gap:6px;align-items:baseline;text-align:left;font-size:13.5px;min-height:38px;padding:5px 9px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);overflow:hidden}
+.mon b{font:600 12px var(--display);color:var(--muted)}
+.mon span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mon[data-s="1"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.mon[data-s="1"] b{color:var(--on-accent)}
+.dexcard.exc .mon[data-s="1"]{background:var(--not-soft);border-color:var(--not);color:var(--not)}
+.dexcard.exc .mon[data-s="1"] b{color:var(--not)}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;margin:10px 0 0}
+.check input{width:20px;height:20px;accent-color:var(--accent)}
+.imp{display:flex;gap:8px;margin-top:10px}
+.fold{margin-top:22px}
+.fold>summary{font:600 17px var(--display);cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;list-style:none}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:"▸";color:var(--accent);font-size:15px;width:14px}
+.fold[open]>summary::before{content:"▾"}
+.fold>summary small{font:500 13px var(--body);color:var(--muted);margin-left:auto}
+.mon img{width:32px;height:32px;object-fit:contain;flex:none;align-self:center}
+.dexgrid.pics{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+.dexgrid.pics .mon{min-height:46px;align-items:center}
+.picrow{margin-top:12px}
+.picrow label{display:block;font-size:14.5px}
+.picrow small{display:block;font-size:12.5px;color:var(--muted)}
+.picrow input{margin-top:4px}
+footer{margin-top:26px;font-size:12.5px;color:var(--muted)}
+.sitenav{font-size:14px;color:var(--muted);padding:10px 0 0}.sitenav a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="sitenav"><a href="./">Plus+</a> · <a href="pgp.html">GO Plus</a> · <strong>Search strings</strong> · <a href="max-particles.html">Max particles</a></p>
+
+  <div class="out">
+    <h1>Search String Builder</h1>
+    <div class="bar">
+      <textarea id="result" readonly aria-label="Generated search string" placeholder="Pick filters below"></textarea>
+      <div class="btns">
+        <button class="copy" id="copy" type="button">Copy</button>
+        <button class="reset" id="reset" type="button">Reset</button>
+      </div>
+    </div>
+    <div class="meta"><span class="reads" id="reads"></span><span class="len" id="len" aria-live="polite"></span></div>
+  </div>
+
+  <div class="legend">
+    <span><b class="i">shiny</b>tap once: include</span>
+    <span><b class="x">shiny</b>tap twice: exclude</span>
+    <span>tap again: off</span>
+  </div>
+
+  <h2>Quick starts</h2>
+  <div class="chips presets" id="presets"></div>
+
+  <h2>Sample strings</h2>
+  <div class="lib" id="lib"></div>
+  <p class="hint">Copy pastes the sample as is. "Use in builder" loads it into the extra terms box so you can add more filters. Tier lists are a snapshot from the community post you shared and go out of date as the game changes.</p>
+
+  <details class="fold" id="dexFold">
+  <summary>Pokémon by number<small id="dexSum"></small></summary>
+  <div class="card dexcard" id="dexcard">
+    <div class="dexbar">
+      <button type="button" class="mini" id="dexInc">Include</button>
+      <button type="button" class="mini x" id="dexExc">Exclude</button>
+      <span class="count" id="dexCount" aria-live="polite"></span>
+    </div>
+    <input type="text" id="dexSearch" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Search name or number" aria-label="Search Pokémon by name or number">
+    <div class="dexbar" id="dexGens" style="margin:10px 0 0" role="group" aria-label="Generation"></div>
+    <div class="dexbar" id="dexQuick" style="margin:10px 0 0" role="group" aria-label="Quick select among shown"></div>
+    <label class="check"><input type="checkbox" id="dexFam"> Tapping one selects its whole evolution family</label>
+    <div class="dexgrid" id="dexGrid"></div>
+    <div class="imp">
+      <input type="text" id="dexImport" inputmode="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Paste numbers, e.g. 1-3,6,25" aria-label="Paste Pokédex numbers to add">
+      <button type="button" class="mini" id="dexAdd">Add</button>
+    </div>
+    <div class="picrow">
+      <label>Pictures (optional)
+        <small>Paste an image address pattern with {n} where the Pokédex number goes. Leave empty for no pictures.</small>
+        <input type="text" id="dexPic" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/sprites/{n}.png">
+      </label>
+    </div>
+  </div>
+  <p class="hint">Selected Pokémon are written as the shortest list of numbers and ranges. Regional forms share a number with the original, so add a region filter (for example Alola) to narrow them. Quick select buttons act on the Pokémon currently shown.</p>
+  </details>
+
+  <div id="sections"></div>
+
+  <h2>Numbers and ranges</h2>
+  <div class="card rows" id="ranges"></div>
+  <p class="hint">Fill only the first box for "or higher", only the second for "or lower". IV stats use the game's 0 to 4 scale: 0 = 0, 1 = 1 to 5, 2 = 6 to 10, 3 = 11 to 14, 4 = 15.</p>
+
+  <h2>Names, tags and moves</h2>
+  <div class="card rows" id="texts"></div>
+  <p class="hint">Separate several entries with commas to match any of them.</p>
+
+  <footer>Sections are joined with AND (&amp;). "Any" joins a section's picks with OR (,). Excluded picks each become NOT (!). The game has no parentheses, so this layout is the only grouping it supports. Fan-made helper, not affiliated with Niantic or The Pokémon Company.</footer>
+</div>
+
+<script>
+(function(){
+  var TYPES=['normal','fire','water','grass','electric','ice','fighting','poison','ground','flying','psychic','bug','rock','ghost','dragon','dark','steel','fairy'];
+  function same(list){return list.map(function(t){return [t,t];});}
+  var SECTIONS=[
+    {id:'stars',title:'IV stars',mode:'any',terms:[['0*','0★'],['1*','1★'],['2*','2★'],['3*','3★'],['4*','4★ (perfect)']]},
+    {id:'status',title:'Status',mode:'all',terms:[['shiny','Shiny'],['lucky','Lucky'],['shadow','Shadow'],['purified','Purified'],['legendary','Legendary'],['mythical','Mythical'],['ultrabeast','Ultra Beast'],['costume','Costume'],['background','Any background'],['locationbackground','Location background'],['specialbackground','Special background'],['candyxl','Powered past lv 40'],['hypertraining','Hyper Training'],['traded','Traded'],['hatched','Hatched'],['favorite','Favorite'],['defender','In a gym'],['male','Male'],['female','Female'],['genderunknown','Genderless']]},
+    {id:'type',title:'Type',mode:'any',terms:same(TYPES)},
+    {id:'region',title:'Region',mode:'any',terms:same(['kanto','johto','hoenn','sinnoh','unova','kalos','alola','galar','hisui','paldea'])},
+    {id:'evo',title:'Evolution and Max',mode:'all',terms:[['evolve','Can evolve now'],['evolvenew','New dex entry'],['item','Needs item'],['tradeevolve','Trade evolve'],['evolvequest','Has evolution task'],['megaevolve','Can Mega now'],['mega0','Never Mega evolved'],['mega1','Mega: Base'],['mega2','Mega: High'],['mega3','Mega: Max'],['mega4','Mega: Super Max'],['dynamax','Dynamax'],['gigantamax','Gigantamax'],['maxmove1-','Max Battle eligible'],['fusion','Can fuse']]},
+    {id:'moves',title:'Moves',mode:'all',terms:[['!@3move','Has 2nd charged move'],['adventureeffect','Adventure Effect move'],['@special','Legacy / event move'],['@frustration','Frustration'],['@return','Return'],['@weather','Weather boosted']]},
+    {id:'buddy',title:'Buddy level',mode:'any',terms:[['buddy0','Never buddy'],['buddy1','Buddied, no level'],['buddy2','Good'],['buddy3','Great'],['buddy4','Ultra'],['buddy5','Best']]},
+    {id:'size',title:'Size',mode:'any',terms:[['xxs','XXS'],['xs','XS'],['xl','XL'],['xxl','XXL']]},
+    {id:'source',title:'How you got it',mode:'any',terms:[['raid','Raid'],['remoteraid','Remote raid'],['megaraid','Mega raid'],['research','Research'],['rocket','Team GO Rocket'],['gbl','GO Battle League'],['snapshot','Photobomb'],['party','Caught in a party']]},
+    {id:'other',title:'Other',mode:'all',terms:[['eggsonly','Baby species'],['#','Has any tag']]}
+  ];
+  var RANGES=[
+    {id:'cp',label:'CP',pre:'cp',suf:''},
+    {id:'age',label:'Age',note:'days since caught, 0 = today',pre:'age',suf:''},
+    {id:'distance',label:'Distance',note:'km from where it was caught',pre:'distance',suf:''},
+    {id:'dex',label:'Pokédex number',pre:'',suf:'',dex:true},
+    {id:'year',label:'Year caught',pre:'year',suf:''},
+    {id:'hp_',label:'Max HP',pre:'hp',suf:''},
+    {id:'candykm',label:'Buddy candy distance',note:'km per candy: 1, 3, 5 or 20',pre:'candykm',suf:''},
+    {id:'count',label:'Copies you own',note:'same Pokédex number',pre:'count',suf:''},
+    {id:'countcandy',label:'Candy you have',pre:'countcandy',suf:''},
+    {id:'countcandyxl',label:'Candy XL you have',pre:'countcandyxl',suf:''},
+    {id:'dynamaxn',label:'Dynamax moves unlocked',note:'1 to 3',pre:'dynamax',suf:''},
+    {id:'gigantamaxn',label:'Gigantamax moves unlocked',note:'1 to 3',pre:'gigantamax',suf:''},
+    {id:'maxmove',label:'Max Attack level',note:'1 to 3',pre:'maxmove',suf:''},
+    {id:'maxguard',label:'Max Guard level',note:'1 to 3',pre:'maxguard',suf:''},
+    {id:'maxspirit',label:'Max Spirit level',note:'1 to 3',pre:'maxspirit',suf:''},
+    {id:'attack',label:'Attack IV',pre:'',suf:'attack',iv:true},
+    {id:'defense',label:'Defense IV',pre:'',suf:'defense',iv:true},
+    {id:'hp',label:'HP IV',pre:'',suf:'hp',iv:true}
+  ];
+  var TEXTS=[
+    {id:'name',label:'Name contains',note:'also matches nicknames',pre:'',ph:'char'},
+    {id:'family',label:'Evolution family',note:'whole family, exact',pre:'+',ph:'bulbasaur'},
+    {id:'tag',label:'Tag',pre:'#',ph:'pvp'},
+    {id:'move',label:'Move name or move type',note:'start with 1, 2 or 3 for fast, 1st charged or 2nd charged, e.g. 1water',pre:'@',ph:'hydro cannon'},
+    {id:'weak',label:'Weak to type',note:'takes super effective damage from it',pre:'<',ph:'fire'},
+    {id:'strong',label:'Has a move strong against type',pre:'>',ph:'dragon'},
+    {id:'custom',label:'Extra terms (advanced)',note:'added as typed, e.g. !#pvp',pre:null,ph:'!#pvp'}
+  ];
+  var PRESETS=[
+    {name:'Hundos',set:{chips:{'4*':1}}},
+    {name:'Nundos',set:{chips:{'0*':1},range:{attack:['0','0'],defense:['0','0'],hp:['0','0']}}},
+    {name:'Great League PvP',set:{range:{cp:['','1500'],attack:['0','1'],defense:['3','4'],hp:['3','4']}}},
+    {name:'Shadows with Frustration',set:{chips:{'shadow':1,'@frustration':1}}},
+    {name:'Evolve for new dex',set:{chips:{'evolve':1,'evolvenew':1}}},
+    {name:'Caught this week',set:{range:{age:['0','7']}}},
+    {name:'Safe transfer view',set:{chips:{'4*':2,'shiny':2,'shadow':2,'legendary':2,'mythical':2,'lucky':2,'favorite':2,'#':2}}},
+    {name:'All keepers',set:{text:{custom:'4*,shiny,shadow,legendary,mythical,lucky,favorite'}}}
+  ];
+  var SAMPLES=[{"cat": "Box cleanup", "items": [["Untagged hundos", "Perfect IVs you have not tagged yet.", "!#&4*"], ["Near-perfect, untagged", "Exactly two stats at 15 and the third at 11 to 14. Long original version.", "!#&!#,3attack&!#,4defense&!#,4hp&!#,4attack&!#,4attack,3attack&!#,4attack,4defense&!#,4attack,4hp&!#,3defense&!#,3defense,3attack&!#,3defense,4defense&!#,3defense,4hp&!#,4hp&!#,4hp,3attack&!#,4hp,4defense&!#,4hp&4attack,!#&4attack,!#,3attack&4attack,!#,4defense&4attack,!#,4hp&4attack,!#&4attack,3attack&4attack,4defense&4attack,4hp&4attack,3defense,!#&4attack,3defense,3attack&4attack,3defense,4defense&4attack,3defense,4hp&4attack,4hp,!#&4attack,4hp,3attack&4attack,4hp,4defense&4attack,4hp&4defense,!#&4defense,!#,3attack&4defense,!#&4defense,!#,4hp&4defense,4attack,!#&4defense,4attack,3attack&4defense,4attack&4defense,4attack,4hp&4defense,3defense,!#&4defense,3defense,3attack&4defense,3defense&4defense,3defense,4hp&4defense,4hp,!#&4defense,4hp,3attack&4defense,4hp&4defense,4hp&3hp,!#&3hp,!#,3attack&3hp,!#,4defense&3hp,!#,4hp&3hp,4attack,!#&3hp,4attack,3attack&3hp,4attack,4defense&3hp,4attack,4hp&3hp,3defense,!#&3hp,3defense,3attack&3hp,3defense,4defense&3hp,3defense,4hp&3hp,4hp,!#&3hp,4hp,3attack&3hp,4hp,4defense&3hp,4hp"], ["Near-perfect, untagged (short)", "Same results as the long version in a fraction of the length.", "!#&3-4attack&3-4defense&3-4hp&4attack,4defense&4attack,4hp&4defense,4hp&3attack,3defense,3hp"], ["Not near-perfect, untagged", "Everything untagged that the near-perfect string leaves out, hundos excluded.", "!#&0-3attack,0-3defense,0-2hp&0-3attack,0-2defense,0-3hp&0-2attack,0-3defense,0-3hp"], ["Not near-perfect, untagged (keeps hundos)", "The exact opposite of near-perfect, so hundos are included.", "!#&0-3attack,0-3defense,0-2hp,4*&0-3attack,0-2defense,0-3hp,4*&0-2attack,0-3defense,0-3hp,4*"], ["Sub-perfect, untagged", "High 2-star and lower 3-star spreads. Not an exact 80% cutoff.", "!#&!#,3attack&!#,3defense&!#,4hp&!#,4attack&!#,4attack,3attack&!#,4attack,3defense&!#,4attack,4hp&!#,3defense&!#,3defense,3attack&!#,3defense&!#,3defense,4hp&!#,3hp&!#,3hp,3attack&!#,3hp,3defense&!#,3hp,4hp&3attack,!#&3attack,!#&3attack,!#,3defense&3attack,!#,4hp&3attack,4attack,!#&3attack,4attack&3attack,4attack,3defense&3attack,4attack,4hp&3attack,3defense,!#&3attack,3defense&3attack,3defense&3attack,3defense,4hp&3attack,3hp,!#&3attack,3hp&3attack,3hp,3defense&3attack,3hp,4hp&4defense,!#&4defense,!#,3attack&4defense,!#,3defense&4defense,!#,4hp&4defense,4attack,!#&4defense,4attack,3attack&4defense,4attack,3defense&4defense,4attack,4hp&4defense,3defense,!#&4defense,3defense,3attack&4defense,3defense&4defense,3defense,4hp&4defense,3hp,!#&4defense,3hp,3attack&4defense,3hp,3defense&4defense,3hp,4hp&3hp,!#&3hp,!#,3attack&3hp,!#,3defense&3hp,!#,4hp&3hp,4attack,!#&3hp,4attack,3attack&3hp,4attack,3defense&3hp,4attack,4hp&3hp,3defense,!#&3hp,3defense,3attack&3hp,3defense&3hp,3defense,4hp&3hp,!#&3hp,3attack&3hp,3defense&3hp,4hp"], ["Untagged nundos", "0/0/0 IVs.", "!#&0attack&0defense&0hp"], ["12-candy evolutions", "Cheap evolutions for XP grinding.", "10,13,16,265,293,519"], ["1,000 dust purification", "Shadows that are cheap to purify and still have Frustration.", "shadow&@fru&13-15,19-20,41-42,129-130,169,261-262,293-295,304-306,320-321,396-400,504-505,509-510,580-581"], ["Unsorted", "Anything not tagged and not a favorite.", "!#&!favorite"], ["Trash", "Low-value Pokémon under 3,000 CP. Keeps specials, odd sizes, 2016 to 2018 catches and anything over 3 years old.", "!#&!legendary&!mythical&!ultrabeast&!shadow&!purified&!shiny&!lucky&!dynamax&!gigantamax&!costume&!background&!defender&!favorite&!candyxl&!xxs&!xs&!xl&!xxl&!year2016-2018&!age1095-&cp0-3000"]]}, {"cat": "PvE", "items": [["Raid attackers: S tier", "", "6,94,150,257,373,382-384,448,464,483-485,646,719,800,888-889"], ["Raid attackers: A and A+ tier", "", "3,18,65,68,142,149,248,250,254,260,282,310,359,376,380-381,398,445,461-462,466,473,486-487,491,500,530,534,609,635,639,642,645,647,717,720,796,798,806,892,894-895,905,998"], ["Gym defenders: S and A+ tier", "", "113,131,134,143,197,208,242,248,289,350,369,411,445,450,464,630,671,706,713,809,901,983"], ["Gym defenders: A tier", "", "149,241,306,365,376,463,465,468,476,518,538,594,615,618,652,681,699-700,784,823,862,911,975,979-980"], ["Dynamax: S tier", "", "dynamax&6,68,94,242,530,812,815,818,888-889"], ["Dynamax: A and A+ tier", "", "dynamax&3,9,99,131,139,143,145,243,376,380-381,555,823,849,858,892"]]}, {"cat": "PvP", "items": [["Great League: S and A+ tier", "CP 1,500 or less, high defense and HP.", "3-4hp&3-4defense&cp0-1500&9,28,87,105,131,160,162,184,189,195,205,207,302,344,346,356,423,452,477,487,630,660,663,702,748,768,799,823,959,979-980"], ["Great League: A tier", "", "3-4hp&3-4defense&cp0-1500&3,31,110,146,181,197,208,241,326,435,463,658,675,687,691,699,911,962"], ["Ultra League: S and A+ tier", "CP 2,500 or less, high defense and HP.", "3-4hp&3-4defense&cp0-2500&9,36,73,131,149,160,205,346,379,452,477,487-488,623,630,638,640,663,718,768,799,823,939,959"], ["Ultra League: A tier", "", "3-4hp&3-4defense&cp0-2500&3,28,31,110,146,181,197,208,241,326,423,435,463,658,675,687,691,699,911,962,979"], ["Master League: S and A+ tier", "No CP cap, high IVs all round.", "3-4attack&3-4hp&3-4defense&250,382-383,464,484,645-646,718,791-792,800,888-889"], ["Master League: A tier", "", "3-4attack&3-4hp&3-4defense&150,483,487,643,647-648,671,717,730,892,1000"]]}];
+  var DEX={"n":"Bulbasaur|Ivysaur|Venusaur|Charmander|Charmeleon|Charizard|Squirtle|Wartortle|Blastoise|Caterpie|Metapod|Butterfree|Weedle|Kakuna|Beedrill|Pidgey|Pidgeotto|Pidgeot|Rattata|Raticate|Spearow|Fearow|Ekans|Arbok|Pikachu|Raichu|Sandshrew|Sandslash|Nidoran♀|Nidorina|Nidoqueen|Nidoran♂|Nidorino|Nidoking|Clefairy|Clefable|Vulpix|Ninetales|Jigglypuff|Wigglytuff|Zubat|Golbat|Oddish|Gloom|Vileplume|Paras|Parasect|Venonat|Venomoth|Diglett|Dugtrio|Meowth|Persian|Psyduck|Golduck|Mankey|Primeape|Growlithe|Arcanine|Poliwag|Poliwhirl|Poliwrath|Abra|Kadabra|Alakazam|Machop|Machoke|Machamp|Bellsprout|Weepinbell|Victreebel|Tentacool|Tentacruel|Geodude|Graveler|Golem|Ponyta|Rapidash|Slowpoke|Slowbro|Magnemite|Magneton|Farfetch’d|Doduo|Dodrio|Seel|Dewgong|Grimer|Muk|Shellder|Cloyster|Gastly|Haunter|Gengar|Onix|Drowzee|Hypno|Krabby|Kingler|Voltorb|Electrode|Exeggcute|Exeggutor|Cubone|Marowak|Hitmonlee|Hitmonchan|Lickitung|Koffing|Weezing|Rhyhorn|Rhydon|Chansey|Tangela|Kangaskhan|Horsea|Seadra|Goldeen|Seaking|Staryu|Starmie|Mr. Mime|Scyther|Jynx|Electabuzz|Magmar|Pinsir|Tauros|Magikarp|Gyarados|Lapras|Ditto|Eevee|Vaporeon|Jolteon|Flareon|Porygon|Omanyte|Omastar|Kabuto|Kabutops|Aerodactyl|Snorlax|Articuno|Zapdos|Moltres|Dratini|Dragonair|Dragonite|Mewtwo|Mew|Chikorita|Bayleef|Meganium|Cyndaquil|Quilava|Typhlosion|Totodile|Croconaw|Feraligatr|Sentret|Furret|Hoothoot|Noctowl|Ledyba|Ledian|Spinarak|Ariados|Crobat|Chinchou|Lanturn|Pichu|Cleffa|Igglybuff|Togepi|Togetic|Natu|Xatu|Mareep|Flaaffy|Ampharos|Bellossom|Marill|Azumarill|Sudowoodo|Politoed|Hoppip|Skiploom|Jumpluff|Aipom|Sunkern|Sunflora|Yanma|Wooper|Quagsire|Espeon|Umbreon|Murkrow|Slowking|Misdreavus|Unown|Wobbuffet|Girafarig|Pineco|Forretress|Dunsparce|Gligar|Steelix|Snubbull|Granbull|Qwilfish|Scizor|Shuckle|Heracross|Sneasel|Teddiursa|Ursaring|Slugma|Magcargo|Swinub|Piloswine|Corsola|Remoraid|Octillery|Delibird|Mantine|Skarmory|Houndour|Houndoom|Kingdra|Phanpy|Donphan|Porygon2|Stantler|Smeargle|Tyrogue|Hitmontop|Smoochum|Elekid|Magby|Miltank|Blissey|Raikou|Entei|Suicune|Larvitar|Pupitar|Tyranitar|Lugia|Ho-Oh|Celebi|Treecko|Grovyle|Sceptile|Torchic|Combusken|Blaziken|Mudkip|Marshtomp|Swampert|Poochyena|Mightyena|Zigzagoon|Linoone|Wurmple|Silcoon|Beautifly|Cascoon|Dustox|Lotad|Lombre|Ludicolo|Seedot|Nuzleaf|Shiftry|Taillow|Swellow|Wingull|Pelipper|Ralts|Kirlia|Gardevoir|Surskit|Masquerain|Shroomish|Breloom|Slakoth|Vigoroth|Slaking|Nincada|Ninjask|Shedinja|Whismur|Loudred|Exploud|Makuhita|Hariyama|Azurill|Nosepass|Skitty|Delcatty|Sableye|Mawile|Aron|Lairon|Aggron|Meditite|Medicham|Electrike|Manectric|Plusle|Minun|Volbeat|Illumise|Roselia|Gulpin|Swalot|Carvanha|Sharpedo|Wailmer|Wailord|Numel|Camerupt|Torkoal|Spoink|Grumpig|Spinda|Trapinch|Vibrava|Flygon|Cacnea|Cacturne|Swablu|Altaria|Zangoose|Seviper|Lunatone|Solrock|Barboach|Whiscash|Corphish|Crawdaunt|Baltoy|Claydol|Lileep|Cradily|Anorith|Armaldo|Feebas|Milotic|Castform|Kecleon|Shuppet|Banette|Duskull|Dusclops|Tropius|Chimecho|Absol|Wynaut|Snorunt|Glalie|Spheal|Sealeo|Walrein|Clamperl|Huntail|Gorebyss|Relicanth|Luvdisc|Bagon|Shelgon|Salamence|Beldum|Metang|Metagross|Regirock|Regice|Registeel|Latias|Latios|Kyogre|Groudon|Rayquaza|Jirachi|Deoxys|Turtwig|Grotle|Torterra|Chimchar|Monferno|Infernape|Piplup|Prinplup|Empoleon|Starly|Staravia|Staraptor|Bidoof|Bibarel|Kricketot|Kricketune|Shinx|Luxio|Luxray|Budew|Roserade|Cranidos|Rampardos|Shieldon|Bastiodon|Burmy|Wormadam|Mothim|Combee|Vespiquen|Pachirisu|Buizel|Floatzel|Cherubi|Cherrim|Shellos|Gastrodon|Ambipom|Drifloon|Drifblim|Buneary|Lopunny|Mismagius|Honchkrow|Glameow|Purugly|Chingling|Stunky|Skuntank|Bronzor|Bronzong|Bonsly|Mime Jr.|Happiny|Chatot|Spiritomb|Gible|Gabite|Garchomp|Munchlax|Riolu|Lucario|Hippopotas|Hippowdon|Skorupi|Drapion|Croagunk|Toxicroak|Carnivine|Finneon|Lumineon|Mantyke|Snover|Abomasnow|Weavile|Magnezone|Lickilicky|Rhyperior|Tangrowth|Electivire|Magmortar|Togekiss|Yanmega|Leafeon|Glaceon|Gliscor|Mamoswine|Porygon-Z|Gallade|Probopass|Dusknoir|Froslass|Rotom|Uxie|Mesprit|Azelf|Dialga|Palkia|Heatran|Regigigas|Giratina|Cresselia|Phione|Manaphy|Darkrai|Shaymin|Arceus|Victini|Snivy|Servine|Serperior|Tepig|Pignite|Emboar|Oshawott|Dewott|Samurott|Patrat|Watchog|Lillipup|Herdier|Stoutland|Purrloin|Liepard|Pansage|Simisage|Pansear|Simisear|Panpour|Simipour|Munna|Musharna|Pidove|Tranquill|Unfezant|Blitzle|Zebstrika|Roggenrola|Boldore|Gigalith|Woobat|Swoobat|Drilbur|Excadrill|Audino|Timburr|Gurdurr|Conkeldurr|Tympole|Palpitoad|Seismitoad|Throh|Sawk|Sewaddle|Swadloon|Leavanny|Venipede|Whirlipede|Scolipede|Cottonee|Whimsicott|Petilil|Lilligant|Basculin|Sandile|Krokorok|Krookodile|Darumaka|Darmanitan|Maractus|Dwebble|Crustle|Scraggy|Scrafty|Sigilyph|Yamask|Cofagrigus|Tirtouga|Carracosta|Archen|Archeops|Trubbish|Garbodor|Zorua|Zoroark|Minccino|Cinccino|Gothita|Gothorita|Gothitelle|Solosis|Duosion|Reuniclus|Ducklett|Swanna|Vanillite|Vanillish|Vanilluxe|Deerling|Sawsbuck|Emolga|Karrablast|Escavalier|Foongus|Amoonguss|Frillish|Jellicent|Alomomola|Joltik|Galvantula|Ferroseed|Ferrothorn|Klink|Klang|Klinklang|Tynamo|Eelektrik|Eelektross|Elgyem|Beheeyem|Litwick|Lampent|Chandelure|Axew|Fraxure|Haxorus|Cubchoo|Beartic|Cryogonal|Shelmet|Accelgor|Stunfisk|Mienfoo|Mienshao|Druddigon|Golett|Golurk|Pawniard|Bisharp|Bouffalant|Rufflet|Braviary|Vullaby|Mandibuzz|Heatmor|Durant|Deino|Zweilous|Hydreigon|Larvesta|Volcarona|Cobalion|Terrakion|Virizion|Tornadus|Thundurus|Reshiram|Zekrom|Landorus|Kyurem|Keldeo|Meloetta|Genesect|Chespin|Quilladin|Chesnaught|Fennekin|Braixen|Delphox|Froakie|Frogadier|Greninja|Bunnelby|Diggersby|Fletchling|Fletchinder|Talonflame|Scatterbug|Spewpa|Vivillon|Litleo|Pyroar|Flabébé|Floette|Florges|Skiddo|Gogoat|Pancham|Pangoro|Furfrou|Espurr|Meowstic|Honedge|Doublade|Aegislash|Spritzee|Aromatisse|Swirlix|Slurpuff|Inkay|Malamar|Binacle|Barbaracle|Skrelp|Dragalge|Clauncher|Clawitzer|Helioptile|Heliolisk|Tyrunt|Tyrantrum|Amaura|Aurorus|Sylveon|Hawlucha|Dedenne|Carbink|Goomy|Sliggoo|Goodra|Klefki|Phantump|Trevenant|Pumpkaboo|Gourgeist|Bergmite|Avalugg|Noibat|Noivern|Xerneas|Yveltal|Zygarde|Diancie|Hoopa|Volcanion|Rowlet|Dartrix|Decidueye|Litten|Torracat|Incineroar|Popplio|Brionne|Primarina|Pikipek|Trumbeak|Toucannon|Yungoos|Gumshoos|Grubbin|Charjabug|Vikavolt|Crabrawler|Crabominable|Oricorio|Cutiefly|Ribombee|Rockruff|Lycanroc|Wishiwashi|Mareanie|Toxapex|Mudbray|Mudsdale|Dewpider|Araquanid|Fomantis|Lurantis|Morelull|Shiinotic|Salandit|Salazzle|Stufful|Bewear|Bounsweet|Steenee|Tsareena|Comfey|Oranguru|Passimian|Wimpod|Golisopod|Sandygast|Palossand|Pyukumuku|Type: Null|Silvally|Minior|Komala|Turtonator|Togedemaru|Mimikyu|Bruxish|Drampa|Dhelmise|Jangmo-o|Hakamo-o|Kommo-o|Tapu Koko|Tapu Lele|Tapu Bulu|Tapu Fini|Cosmog|Cosmoem|Solgaleo|Lunala|Nihilego|Buzzwole|Pheromosa|Xurkitree|Celesteela|Kartana|Guzzlord|Necrozma|Magearna|Marshadow|Poipole|Naganadel|Stakataka|Blacephalon|Zeraora|Meltan|Melmetal|Grookey|Thwackey|Rillaboom|Scorbunny|Raboot|Cinderace|Sobble|Drizzile|Inteleon|Skwovet|Greedent|Rookidee|Corvisquire|Corviknight|Blipbug|Dottler|Orbeetle|Nickit|Thievul|Gossifleur|Eldegoss|Wooloo|Dubwool|Chewtle|Drednaw|Yamper|Boltund|Rolycoly|Carkol|Coalossal|Applin|Flapple|Appletun|Silicobra|Sandaconda|Cramorant|Arrokuda|Barraskewda|Toxel|Toxtricity|Sizzlipede|Centiskorch|Clobbopus|Grapploct|Sinistea|Polteageist|Hatenna|Hattrem|Hatterene|Impidimp|Morgrem|Grimmsnarl|Obstagoon|Perrserker|Cursola|Sirfetch’d|Mr. Rime|Runerigus|Milcery|Alcremie|Falinks|Pincurchin|Snom|Frosmoth|Stonjourner|Eiscue|Indeedee|Morpeko|Cufant|Copperajah|Dracozolt|Arctozolt|Dracovish|Arctovish|Duraludon|Dreepy|Drakloak|Dragapult|Zacian|Zamazenta|Eternatus|Kubfu|Urshifu|Zarude|Regieleki|Regidrago|Glastrier|Spectrier|Calyrex|Wyrdeer|Kleavor|Ursaluna|Basculegion|Sneasler|Overqwil|Enamorus|Sprigatito|Floragato|Meowscarada|Fuecoco|Crocalor|Skeledirge|Quaxly|Quaxwell|Quaquaval|Lechonk|Oinkologne|Tarountula|Spidops|Nymble|Lokix|Pawmi|Pawmo|Pawmot|Tandemaus|Maushold|Fidough|Dachsbun|Smoliv|Dolliv|Arboliva|Squawkabilly|Nacli|Naclstack|Garganacl|Charcadet|Armarouge|Ceruledge|Tadbulb|Bellibolt|Wattrel|Kilowattrel|Maschiff|Mabosstiff|Shroodle|Grafaiai|Bramblin|Brambleghast|Toedscool|Toedscruel|Klawf|Capsakid|Scovillain|Rellor|Rabsca|Flittle|Espathra|Tinkatink|Tinkatuff|Tinkaton|Wiglett|Wugtrio|Bombirdier|Finizen|Palafin|Varoom|Revavroom|Cyclizar|Orthworm|Glimmet|Glimmora|Greavard|Houndstone|Flamigo|Cetoddle|Cetitan|Veluza|Dondozo|Tatsugiri|Annihilape|Clodsire|Farigiraf|Dudunsparce|Kingambit|Great Tusk|Scream Tail|Brute Bonnet|Flutter Mane|Slither Wing|Sandy Shocks|Iron Treads|Iron Bundle|Iron Hands|Iron Jugulis|Iron Moth|Iron Thorns|Frigibax|Arctibax|Baxcalibur|Gimmighoul|Gholdengo|Wo-Chien|Chien-Pao|Ting-Lu|Chi-Yu|Roaring Moon|Iron Valiant|Koraidon|Miraidon|Walking Wake|Iron Leaves|Dipplin|Poltchageist|Sinistcha|Okidogi|Munkidori|Fezandipiti|Ogerpon|Archaludon|Hydrapple|Gouging Fire|Raging Bolt|Iron Boulder|Iron Crown|Terapagos|Pecharunt","c":[1,1,1,2,2,2,3,3,3,4,4,4,5,5,5,6,6,6,7,7,8,8,9,9,10,10,11,11,12,12,12,13,13,13,14,14,15,15,16,16,17,17,18,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,26,27,27,27,28,28,28,29,29,29,30,30,31,31,31,32,32,33,33,34,34,35,36,36,37,37,38,38,39,39,40,40,40,41,42,42,43,43,44,44,45,45,46,46,47,47,48,49,49,50,50,51,52,53,54,54,55,55,56,56,57,58,59,60,61,62,63,64,64,65,66,67,67,67,67,68,69,69,70,70,71,72,73,74,75,76,76,76,77,78,79,79,79,80,80,80,81,81,81,82,82,83,83,84,84,85,85,17,86,86,10,14,16,87,87,88,88,89,89,89,18,90,90,91,26,92,92,92,93,94,94,95,96,96,67,67,97,33,98,99,100,101,102,102,103,104,41,105,105,106,58,107,108,109,110,110,111,111,112,112,113,114,114,115,116,117,118,118,54,119,119,68,120,121,47,47,59,60,61,122,51,123,124,125,126,126,126,127,128,129,130,130,130,131,131,131,132,132,132,133,133,134,134,135,135,135,135,135,136,136,136,137,137,137,138,138,139,139,140,140,140,141,141,142,142,143,143,143,144,144,144,145,145,145,146,146,90,147,148,148,149,150,151,151,151,152,152,153,153,154,155,156,157,158,159,159,160,160,161,161,162,162,163,164,164,165,166,166,166,167,167,168,168,169,170,171,172,173,173,174,174,175,175,176,176,177,177,178,178,179,180,181,181,182,182,183,184,185,100,186,186,187,187,187,188,188,188,189,190,191,191,191,192,192,192,193,194,195,196,197,198,199,200,201,202,203,203,203,204,204,204,205,205,205,206,206,206,207,207,208,208,209,209,209,158,158,211,211,212,212,213,213,213,214,214,215,216,216,217,217,218,218,93,219,219,220,220,98,97,221,221,184,223,223,224,224,91,57,51,228,229,230,230,230,72,232,232,233,233,234,234,235,235,236,237,237,116,239,239,109,34,48,50,52,60,61,87,95,67,67,104,112,68,140,147,182,186,240,241,242,243,244,245,246,247,248,249,250,250,252,253,254,255,256,256,256,257,257,257,258,258,258,259,259,260,260,260,261,261,262,262,263,263,264,264,265,265,266,266,266,267,267,268,268,268,269,269,270,270,271,272,272,272,273,273,273,274,275,276,276,276,277,277,277,278,278,279,279,280,281,281,281,282,282,283,284,284,285,285,286,287,287,288,288,289,289,290,290,291,291,292,292,293,293,293,294,294,294,295,295,296,296,296,297,297,298,299,299,300,300,301,301,302,303,303,304,304,305,305,305,306,306,306,307,307,308,308,308,309,309,309,310,310,311,312,312,313,314,314,315,316,316,317,317,318,319,319,320,320,321,322,323,323,323,324,324,325,326,327,328,329,330,331,332,333,334,335,336,337,337,337,338,338,338,339,339,339,340,340,341,341,341,342,342,342,343,343,344,344,344,345,345,346,346,347,348,348,349,349,349,350,350,351,351,352,352,353,353,354,354,355,355,356,356,357,357,358,358,67,359,360,361,362,362,362,363,364,364,365,365,366,366,367,367,368,369,370,371,372,373,374,374,374,375,375,375,376,376,376,377,377,377,378,378,379,379,379,380,380,381,382,382,383,383,384,385,385,386,386,387,387,388,388,389,389,390,390,391,391,392,392,392,393,394,395,396,396,397,397,398,399,399,400,401,402,403,404,405,406,407,408,408,408,409,410,411,412,413,413,413,413,414,415,416,417,418,419,420,421,422,423,424,424,425,426,427,428,428,430,430,430,431,431,431,432,432,432,433,433,434,434,434,435,435,435,436,436,437,437,438,438,439,439,440,440,441,441,441,442,442,442,443,443,444,445,445,446,446,447,447,448,448,449,449,450,450,450,451,451,451,134,22,113,35,57,287,452,452,453,454,455,455,456,457,458,459,460,460,461,462,463,464,465,466,466,466,467,468,469,470,470,471,472,473,474,475,476,120,58,110,280,109,106,477,478,478,478,479,479,479,480,480,480,481,481,482,482,483,483,484,484,484,485,485,486,486,487,487,487,488,489,489,489,490,490,490,491,491,492,492,493,493,494,494,495,495,496,496,497,498,498,499,499,500,500,501,501,501,502,502,503,504,504,505,505,506,507,508,508,509,509,510,511,511,512,513,514,24,96,101,103,317,515,516,517,518,519,520,521,522,523,524,525,526,527,527,527,528,528,529,530,531,532,533,534,535,536,537,538,442,539,539,540,541,542,543,465,442,544,545,547,546,548,549],"s":"12312312312312312312121223121231232312231212312121212121212123123123123121231212121121212121231121212121222112122111212122122211121112221121212111123111231231231212121231211112121233232312311211222121121121121212111121212112121123122111211113111123111123123123121212323123123121212312121231221231211121112312121111212121212112112312121111121212121212111212121112123122111231231111111111123123123123121212313121212212112121221212221211212111111231121212121121122323233322223332321111111111111111123123123121231212121212123121231212112312311123123121211231211212112121212121212312312123121121212112121231231212312312112112112121121211123121111111111111231231231212312312123121211212312121212121212121221111231121212121111111231231231231212312112121121212121212121231111212112111111111231111123311111111111211112123123123121231231212121212123122121121212121212312332223212111211111211111123111121111112232221123123123121212123121212311231221212121212121121212123121121211121211211132223111111111111123121111111111212111123111111","f":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000222000230000000000000000000011110000000000000000000000000000000000000000000000000000000000001011100222000223000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000100000000000000002222222233000000000000000000010000000000000000000000000010000111000001100000000001000000000000000000000222222222333333000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222222223330000000000000000000000000000000000000000000000000000000000000000002223330000000000000000000000000000000000000000000000000022000000000002222222200000002330000333000000000000000000000000000000000000001000000000000000000000000000000000000000222223222220000002000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002222002200000222200000023"};
+  var LIMIT=200, STORE='pogoSearchBuilder.v1';
+
+  var prefs={dexOpen:false,dexPic:''};   // kept through Reset and presets
+  function blank(){
+    var s={chips:{},modes:{},range:{},text:{},dex:[],dexMode:'inc',dexOpen:prefs.dexOpen,dexPic:prefs.dexPic};
+    SECTIONS.forEach(function(x){s.modes[x.id]=x.mode;});
+    RANGES.forEach(function(r){s.range[r.id]=['',''];});
+    TEXTS.forEach(function(t){s.text[t.id]='';});
+    return s;
+  }
+  var state=blank();
+  try{
+    var saved=JSON.parse(localStorage.getItem(STORE)||'null');
+    if(saved){
+      ['chips','modes','range','text'].forEach(function(k){
+        if(saved[k]&&typeof saved[k]==='object')Object.keys(saved[k]).forEach(function(j){state[k][j]=saved[k][j];});
+      });
+    }
+    if(saved&&Array.isArray(saved.dex))state.dex=saved.dex.filter(function(n){return n>0&&n<=1025;});
+    if(saved&&saved.dexMode==='exc')state.dexMode='exc';
+    if(saved&&saved.dexOpen)prefs.dexOpen=state.dexOpen=true;
+    if(saved&&typeof saved.dexPic==='string')prefs.dexPic=state.dexPic=saved.dexPic;
+  }catch(e){}
+  function save(){try{localStorage.setItem(STORE,JSON.stringify(state));}catch(e){}}
+
+  var $=function(id){return document.getElementById(id);};
+  function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
+
+  // ---------- build UI
+  var host=$('sections');
+  SECTIONS.forEach(function(sec){
+    var h=document.createElement('h2');
+    h.innerHTML='<span>'+sec.title+'</span><span class="mode" role="group" aria-label="How to combine '+sec.title+' picks">'+
+      '<button type="button" data-sec="'+sec.id+'" data-m="any">Any</button><button type="button" data-sec="'+sec.id+'" data-m="all">All</button></span>';
+    var card=document.createElement('div'); card.className='card';
+    var chips=document.createElement('div'); chips.className='chips';
+    sec.terms.forEach(function(t){
+      var b=document.createElement('button');
+      b.type='button'; b.className='chip'; b.setAttribute('data-t',t[0]); b.textContent=t[1];
+      chips.appendChild(b);
+    });
+    card.appendChild(chips); host.appendChild(h); host.appendChild(card);
+  });
+  host.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b)return;
+    var t=b.getAttribute('data-t');
+    if(t!==null){
+      var n=((state.chips[t]||0)+1)%3;
+      if(n)state.chips[t]=n; else delete state.chips[t];
+    }else if(b.getAttribute('data-sec')){
+      state.modes[b.getAttribute('data-sec')]=b.getAttribute('data-m');
+    }
+    render();
+  });
+
+  var rh=$('ranges');
+  RANGES.forEach(function(r){
+    var row=document.createElement('div'); row.className='row';
+    var lab='<span class="lab">'+r.label+(r.note?'<small>'+r.note+'</small>':'')+'</span>';
+    function box(i,word){
+      var aria=r.label+' '+word;
+      if(r.iv){
+        var o='<option value="">'+word+'</option>';
+        for(var v=0;v<=4;v++)o+='<option value="'+v+'">'+v+'</option>';
+        return '<select data-r="'+r.id+'" data-i="'+i+'" aria-label="'+aria+'">'+o+'</select>';
+      }
+      return '<input type="number" inputmode="numeric" min="0" step="1" placeholder="'+word+'" data-r="'+r.id+'" data-i="'+i+'" aria-label="'+aria+'">';
+    }
+    row.innerHTML=lab+(r.single?box(0,'year')+'<span></span>':box(0,'min')+box(1,'max'));
+    rh.appendChild(row);
+  });
+  rh.addEventListener('input',function(e){
+    var el=e.target, r=el.getAttribute('data-r'); if(!r)return;
+    state.range[r][+el.getAttribute('data-i')]=el.value.replace(/[^0-9]/g,'');
+    render(true);
+  });
+
+  var th=$('texts');
+  TEXTS.forEach(function(t){
+    var row=document.createElement('div'); row.className='row text';
+    row.innerHTML='<label>'+t.label+(t.note?'<small>'+t.note+'</small>':'')+
+      '<input type="text" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" data-x="'+t.id+'" placeholder="'+esc(t.ph)+'"></label>';
+    th.appendChild(row);
+  });
+  th.addEventListener('input',function(e){
+    var x=e.target.getAttribute('data-x'); if(!x)return;
+    state.text[x]=e.target.value; render(true);
+  });
+
+  var ph=$('presets');
+  PRESETS.forEach(function(p,i){
+    var b=document.createElement('button'); b.type='button'; b.className='chip'; b.textContent=p.name; b.setAttribute('data-p',i);
+    ph.appendChild(b);
+  });
+  ph.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b)return;
+    var p=PRESETS[+b.getAttribute('data-p')].set;
+    state=blank();
+    ['chips','range','text'].forEach(function(k){
+      if(p[k])Object.keys(p[k]).forEach(function(j){state[k][j]=Array.isArray(p[k][j])?p[k][j].slice():p[k][j];});
+    });
+    render();
+  });
+
+  $('reset').addEventListener('click',function(){state=blank();render();});
+
+  function copyText(text,btn,label){
+    function done(ok){btn.textContent=ok?'Copied':'Copy failed';setTimeout(function(){btn.textContent=label;},1600);}
+    function fallback(){
+      var ta=document.createElement('textarea');
+      ta.value=text; ta.setAttribute('readonly',''); ta.style.position='fixed'; ta.style.top='0'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0,text.length);
+      var ok=false; try{ok=document.execCommand('copy');}catch(e){}
+      document.body.removeChild(ta); done(ok);
+    }
+    if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(function(){done(true);},fallback);}
+    else fallback();
+  }
+  $('copy').addEventListener('click',function(){
+    var v=$('result').value; if(v)copyText(v,this,'Copy');
+  });
+
+  var lib=$('lib');
+  SAMPLES.forEach(function(group,gi){
+    var d=document.createElement('details');
+    var html='<summary>'+esc(group.cat)+'<small>'+group.items.length+' strings</small></summary>';
+    group.items.forEach(function(it,ii){
+      html+='<div class="sample"><div class="nm">'+esc(it[0])+'</div>'+(it[1]?'<div class="ds">'+esc(it[1])+'</div>':'')+
+        '<code>'+esc(it[2])+'</code><div class="act">'+
+        '<button type="button" class="cp" data-g="'+gi+'" data-i="'+ii+'" data-a="copy">Copy</button>'+
+        '<button type="button" class="use" data-g="'+gi+'" data-i="'+ii+'" data-a="use">Use in builder</button>'+
+        '<span class="n">'+it[2].length+' chars</span></div></div>';
+    });
+    d.innerHTML=html; lib.appendChild(d);
+  });
+  lib.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b)return;
+    var str=SAMPLES[+b.getAttribute('data-g')].items[+b.getAttribute('data-i')][2];
+    if(b.getAttribute('data-a')==='copy'){copyText(str,b,'Copy');return;}
+    state=blank(); state.text.custom=str; render();
+    window.scrollTo(0,0);
+  });
+
+  // ---------- Pokémon by number
+  var NAMES=DEX.n.split('|'), TOTAL=NAMES.length;
+  var GEN_END=[151,251,386,493,649,721,809,905,TOTAL];
+  var ui={gen:1,query:'',family:false};
+  function selSet(){var s={};state.dex.forEach(function(n){s[n]=1;});return s;}
+  function shown(){
+    var q=ui.query.trim().toLowerCase(), out=[], i;
+    if(q){
+      for(i=1;i<=TOTAL;i++)if(String(i)===q||NAMES[i-1].toLowerCase().indexOf(q)>=0||(/^\d+$/.test(q)&&String(i).indexOf(q)===0))out.push(i);
+      return out;
+    }
+    var a=ui.gen===0?1:(ui.gen===1?1:GEN_END[ui.gen-2]+1), b=ui.gen===0?TOTAL:GEN_END[ui.gen-1];
+    for(i=a;i<=b;i++)out.push(i);
+    return out;
+  }
+  function dexRuns(){
+    var a=state.dex.slice().sort(function(x,y){return x-y;}), out=[], i=0;
+    while(i<a.length){
+      var j=i; while(j+1<a.length&&a[j+1]===a[j]+1)j++;
+      out.push(j>i?a[i]+'-'+a[j]:String(a[i]));
+      i=j+1;
+    }
+    return out;
+  }
+  function setMany(nums,on){
+    var s=selSet(); nums.forEach(function(n){if(on)s[n]=1;else delete s[n];});
+    state.dex=Object.keys(s).map(Number).sort(function(x,y){return x-y;});
+  }
+  var QUICK=[
+    ['All shown',function(){return true;}],
+    ['Stage 1',function(n){return DEX.s.charAt(n-1)==='1';}],
+    ['Stage 2',function(n){return DEX.s.charAt(n-1)==='2';}],
+    ['Stage 3',function(n){return DEX.s.charAt(n-1)==='3';}],
+    ['Baby',function(n){return DEX.f.charAt(n-1)==='1';}],
+    ['Legendary',function(n){return DEX.f.charAt(n-1)==='2';}],
+    ['Mythical',function(n){return DEX.f.charAt(n-1)==='3';}]
+  ];
+  (function(){
+    var g=$('dexGens'), html='';
+    for(var i=1;i<=9;i++)html+='<button type="button" class="mini" data-gen="'+i+'">Gen '+i+'</button>';
+    g.innerHTML=html+'<button type="button" class="mini" data-gen="0">All</button>';
+    g.addEventListener('click',function(e){var b=e.target.closest('button'); if(!b)return; ui.gen=+b.getAttribute('data-gen'); ui.query=''; $('dexSearch').value=''; drawDex(true);});
+    var q=$('dexQuick'); html='';
+    QUICK.forEach(function(x,i){html+='<button type="button" class="mini" data-q="'+i+'">+ '+x[0]+'</button>';});
+    q.innerHTML=html+'<button type="button" class="mini" data-q="clear">Clear shown</button><button type="button" class="mini" data-q="invert">Invert shown</button>';
+    q.addEventListener('click',function(e){
+      var b=e.target.closest('button'); if(!b)return;
+      var k=b.getAttribute('data-q'), list=shown(), s=selSet();
+      if(k==='clear')setMany(list,false);
+      else if(k==='invert'){setMany(list.filter(function(n){return s[n];}),false);setMany(list.filter(function(n){return !s[n];}),true);}
+      else setMany(list.filter(QUICK[+k][1]),true);
+      render();
+    });
+    $('dexGrid').addEventListener('click',function(e){
+      var b=e.target.closest('button'); if(!b)return;
+      var n=+b.getAttribute('data-n'), on=!selSet()[n], nums=[n];
+      if(ui.family){nums=[];for(var i=1;i<=TOTAL;i++)if(DEX.c[i-1]===DEX.c[n-1])nums.push(i);}
+      setMany(nums,on); render();
+    });
+    $('dexSearch').addEventListener('input',function(){ui.query=this.value;drawDex(true);});
+    $('dexFam').addEventListener('change',function(){ui.family=this.checked;});
+    $('dexInc').addEventListener('click',function(){state.dexMode='inc';render();});
+    $('dexExc').addEventListener('click',function(){state.dexMode='exc';render();});
+    function addImport(){
+      var nums=[]; String($('dexImport').value).split(/[,;&\s]+/).forEach(function(tok){
+        var m=tok.match(/^(\d+)(?:-(\d+))?$/); if(!m)return;
+        var a=+m[1], b=m[2]?+m[2]:a; if(a>b){var t=a;a=b;b=t;}
+        for(var n=Math.max(1,a);n<=Math.min(TOTAL,b);n++)nums.push(n);
+      });
+      if(nums.length){setMany(nums,true);$('dexImport').value='';render();}
+    }
+    $('dexFold').open=!!state.dexOpen;
+    $('dexFold').addEventListener('toggle',function(){prefs.dexOpen=state.dexOpen=this.open;save();});
+    $('dexPic').value=state.dexPic||'';
+    $('dexPic').addEventListener('change',function(){prefs.dexPic=state.dexPic=this.value.trim();drawDex(true);save();});
+    $('dexAdd').addEventListener('click',addImport);
+    $('dexImport').addEventListener('keydown',function(e){if(e.key==='Enter')addImport();});
+  })();
+  function drawDex(full){
+    var s=selSet(), grid=$('dexGrid');
+    if(full){
+      var list=shown(), html='';
+      var pic=/^https?:\/\/.*\{n\}/.test(state.dexPic||'')?state.dexPic:'';
+      grid.className='dexgrid'+(pic?' pics':'');
+      list.forEach(function(n){
+        var img=pic?'<img loading="lazy" alt="" src="'+esc(pic.replace(/\{n\}/g,n))+'">':'';
+        html+='<button type="button" class="mon" data-n="'+n+'">'+img+'<b>'+n+'</b><span>'+esc(NAMES[n-1])+'</span></button>';
+      });
+      grid.innerHTML=html||'<span class="hint">No Pokémon match.</span>';
+      grid.scrollTop=0;
+      Array.prototype.forEach.call(grid.querySelectorAll('img'),function(im){im.addEventListener('error',function(){this.style.display='none';});});
+    }
+    Array.prototype.forEach.call(grid.querySelectorAll?grid.querySelectorAll('.mon'):[],function(b){
+      var on=s[b.getAttribute('data-n')]?1:0;
+      b.setAttribute('data-s',on); b.setAttribute('aria-pressed',on?'true':'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#dexGens .mini'),function(b){
+      b.setAttribute('aria-pressed',!ui.query&&+b.getAttribute('data-gen')===ui.gen?'true':'false');
+    });
+    $('dexInc').setAttribute('aria-pressed',state.dexMode==='inc'?'true':'false');
+    $('dexExc').setAttribute('aria-pressed',state.dexMode==='exc'?'true':'false');
+    $('dexcard').className='card dexcard'+(state.dexMode==='exc'?' exc':'');
+    $('dexCount').textContent=state.dex.length?state.dex.length+' selected':'';
+    $('dexSum').textContent=state.dex.length?state.dex.length+' selected':'tap to open';
+  }
+
+  // ---------- build the string
+  function list(v){return String(v).split(/[,;]/).map(function(s){return s.trim().toLowerCase();}).filter(Boolean);}
+  function rangeTerm(r,v){
+    var a=v[0], b=v[1];
+    if(r.single)return a||'';
+    if(a===''&&b==='')return '';
+    if(r.iv){ if(a==='')a='0'; if(b==='')b='4'; if(+a>+b){var t=a;a=b;b=t;} if(a==='0'&&b==='4')return ''; }
+    else if(r.dex){ if(a==='')a='1'; }
+    if(a!==''&&b!==''&&+a>+b){var s=a;a=b;b=s;}
+    var body=(a!==''&&a===b)?a:a+'-'+b;
+    return r.pre+body+r.suf;
+  }
+  function build(){
+    var segs=[];
+    SECTIONS.forEach(function(sec){
+      var inc=[],exc=[];
+      sec.terms.forEach(function(t){var s=state.chips[t[0]]; if(s===1)inc.push(t[0]); else if(s===2)exc.push(t[0].charAt(0)==='!'?t[0].slice(1):'!'+t[0]);});
+      if(inc.length){ if(state.modes[sec.id]==='any')segs.push(inc.join(',')); else segs=segs.concat(inc); }
+      segs=segs.concat(exc);
+    });
+    var runs=dexRuns();
+    if(runs.length){
+      if(state.dexMode==='exc')segs=segs.concat(runs.map(function(r){return '!'+r;}));
+      else segs.push(runs.join(','));
+    }
+    RANGES.forEach(function(r){var t=rangeTerm(r,state.range[r.id]); if(t)segs.push(t);});
+    TEXTS.forEach(function(t){
+      if(t.pre===null)return;
+      var items=list(state.text[t.id]).map(function(s){return t.pre+s.replace(/^[+#@<>]/,'');});
+      if(items.length)segs.push(items.join(','));
+    });
+    var custom=state.text.custom.trim().replace(/\s*([&,;!])\s*/g,'$1').replace(/^&+|&+$/g,'');
+    if(custom)segs=segs.concat(custom.split('&').filter(Boolean));
+    return segs;
+  }
+  function reads(segs){
+    return segs.map(function(s){
+      var parts=s.split(/[,;]/).map(function(p){return p.charAt(0)==='!'?'not '+p.slice(1):p;});
+      return parts.length>1?'('+parts.join(' or ')+')':parts[0];
+    }).join(' and ');
+  }
+
+  function render(fromInput){
+    var segs=build(), str=segs.join('&');
+    $('result').value=str;
+    $('reads').textContent=str?'Reads as: '+reads(segs):'';
+    var len=$('len');
+    len.textContent=str?str.length+' / '+LIMIT:'';
+    len.className='len'+(str.length>LIMIT?' over':'');
+    if(str.length>LIMIT)len.textContent+=' (long: split it if the game cuts it off)';
+
+    document.querySelectorAll('.chip[data-t]').forEach(function(b){
+      var s=state.chips[b.getAttribute('data-t')]||0;
+      b.setAttribute('data-s',s);
+      b.setAttribute('aria-label',b.textContent+(s===1?', included':s===2?', excluded':', off'));
+    });
+    document.querySelectorAll('.mode button').forEach(function(b){
+      b.setAttribute('aria-pressed',state.modes[b.getAttribute('data-sec')]===b.getAttribute('data-m')?'true':'false');
+    });
+    drawDex(!render.drawn); render.drawn=true;
+    if(!fromInput){
+      document.querySelectorAll('[data-r]').forEach(function(el){el.value=state.range[el.getAttribute('data-r')][+el.getAttribute('data-i')]||'';});
+      document.querySelectorAll('[data-x]').forEach(function(el){el.value=state.text[el.getAttribute('data-x')]||'';});
+    }
+    save();
+  }
+  render();
+})();
+</script>
+</body>
+</html>

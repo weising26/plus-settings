@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Max Particle Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f4eff8; --surface:#ffffff; --ink:#2a1533; --muted:#6d5a78; --line:#e0d5e8;
+  --particle:#c4126f; --particle-soft:#fbe3f0; --on-particle:#ffffff;
+  --gain:#1c7c45; --spend:#b3261e; --band:#f4c9e0; --field:#f8f4fb;
+  --display:"Chakra Petch","Trebuchet MS",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#1b0f22; --surface:#27172f; --ink:#f3e9f7; --muted:#b7a3c2; --line:#3d2a48;
+    --particle:#ff5cae; --particle-soft:#4a1838; --on-particle:#2a0a1c;
+    --gain:#6fd698; --spend:#ff8a80; --band:#6a2450; --field:#1f1227;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#1b0f22; --surface:#27172f; --ink:#f3e9f7; --muted:#b7a3c2; --line:#3d2a48;
+  --particle:#ff5cae; --particle-soft:#4a1838; --on-particle:#2a0a1c;
+  --gain:#6fd698; --spend:#ff8a80; --band:#6a2450; --field:#1f1227;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.4}
+.wrap{max-width:520px;margin:0 auto;padding:0 14px 32px}
+
+/* Sticky result */
+.result{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding:12px 0 10px;border-bottom:1px solid var(--line)}
+.result-row{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.final-label{font-size:13px;color:var(--muted)}
+.final{font-family:var(--display);font-weight:700;font-size:44px;line-height:1;letter-spacing:-.01em}
+.status{font-family:var(--display);font-weight:600;font-size:16px;margin-top:4px}
+.status.ok{color:var(--gain)} .status.off{color:var(--particle)} .status.bad{color:var(--spend)}
+.reset{font:600 15px var(--body);color:var(--particle);background:var(--surface);border:1.5px solid var(--particle);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+.reset:active{background:var(--particle-soft)}
+.meter{position:relative;height:14px;margin-top:12px;border-radius:7px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
+.meter .band{position:absolute;top:0;bottom:0;background:var(--band)}
+.meter .cap{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.55;z-index:1}
+.meter .fill{position:absolute;top:0;bottom:0;left:0;background:var(--particle);opacity:.85;border-radius:7px 0 0 7px;transition:width .2s}
+.meter-key{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+
+h2{font-family:var(--display);font-weight:600;font-size:18px;margin:22px 0 8px}
+h2 small{font:400 13px var(--body);color:var(--muted);margin-left:6px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+
+/* Number fields */
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}
+.fields label{display:block;font-size:13px;color:var(--muted)}
+.fields input{width:100%;margin-top:4px;font:600 20px var(--display);color:var(--ink);background:var(--field);border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;min-height:46px}
+.fields input:focus-visible{outline:2px solid var(--particle);outline-offset:1px}
+.warn{padding:0 12px 12px;color:var(--spend);font-size:14px}
+
+/* Stepper rows */
+.rows{list-style:none;margin:0;padding:0}
+.rows li{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;border-top:1px solid var(--line)}
+.rows li:first-child{border-top:0}
+.rows .name{flex:1;min-width:0}
+.rows .name span{display:block;font-size:13px;color:var(--muted)}
+.gains .name span{color:var(--gain)} .spends .name span{color:var(--spend)}
+.step{display:flex;align-items:center}
+.step button{width:44px;height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);color:var(--ink);font:600 22px var(--display);cursor:pointer}
+.step button:active{background:var(--particle-soft)}
+.step button:focus-visible,.reset:focus-visible,.apply:focus-visible{outline:2px solid var(--particle);outline-offset:2px}
+.step output{width:40px;text-align:center;font:700 20px var(--display)}
+.total{display:flex;justify-content:space-between;padding:10px 12px;border-top:1px solid var(--line);font-weight:600}
+.total b{font-family:var(--display)}
+.gains .total b{color:var(--gain)} .spends .total b{color:var(--spend)}
+
+/* Suggestions */
+.routes{display:grid;gap:10px}
+.route{display:flex;align-items:center;gap:10px;padding:12px}
+.route.best{border-color:var(--particle);border-width:1.5px}
+.route .what{flex:1;min-width:0}
+.route .what p{margin:0}
+.route .collect{font-weight:600}
+.route .extra{font-size:14px;color:var(--muted);margin-top:2px}
+.route .lands{font-family:var(--display);font-weight:600;font-size:14px;color:var(--particle);margin-top:2px}
+.apply{font:600 15px var(--body);color:var(--on-particle);background:var(--particle);border:0;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+.empty{padding:14px;color:var(--muted)}
+.steps{list-style:none;margin:0;padding:4px 12px;counter-reset:s}
+.steps li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--line);counter-increment:s}
+.steps li:first-child{border-top:0}
+.steps li::before{content:counter(s);font:600 14px var(--display);color:var(--muted);width:18px}
+.steps .do{flex:1}
+.steps .bal{font:600 15px var(--display)}
+.note{font-size:13px;color:var(--muted);margin-top:10px}
+@media (prefers-reduced-motion:reduce){.meter .fill{transition:none}}
+.sitenav{font-size:14px;color:var(--muted);padding:10px 0 0}.sitenav a{color:var(--particle)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="sitenav"><a href="./">Plus+</a> · <a href="pgp.html">GO Plus</a> · <a href="search-builder.html">Search strings</a> · <strong>Max particles</strong></p>
+
+  <div class="result" aria-live="polite">
+    <div class="result-row">
+      <div>
+        <div class="final-label">Final particles</div>
+        <div class="final" id="final">0</div>
+        <div class="status" id="status"></div>
+      </div>
+      <button class="reset" id="reset" type="button">Reset counts</button>
+    </div>
+    <div class="meter" aria-hidden="true"><div class="band" id="band"></div><div class="cap" id="capTick"></div><div class="fill" id="fill"></div></div>
+    <div class="meter-key"><span id="capKey"></span><span id="bandKey"></span></div>
+  </div>
+
+  <h2>Start and target</h2>
+  <div class="card">
+    <div class="fields">
+      <div><label for="have">On hand</label><input id="have" type="number" inputmode="numeric" min="0" step="1"></div>
+      <div><label for="lo">Target min</label><input id="lo" type="number" inputmode="numeric" min="0" step="1"></div>
+      <div><label for="hi">Target max</label><input id="hi" type="number" inputmode="numeric" min="0" step="1"></div>
+      <div><label for="cap">Collect limit</label><input id="cap" type="number" inputmode="numeric" min="0" step="1"></div>
+    </div>
+    <div class="warn" id="warn" hidden>Target min is above target max. Swap them to get suggestions.</div>
+  </div>
+
+  <h2>Suggested routes <small>least collecting first</small></h2>
+  <div class="routes" id="routes"></div>
+  <p class="note">Tap Apply to add a route to your counts below. Routes look at up to 3 extra spends, 20 spots and 10 walks, and only count if they can be done in an order where every collection starts below the collect limit.</p>
+
+  <div id="planBlock" hidden>
+    <h2>Your plan, in order</h2>
+    <div class="card"><ol class="steps" id="steps"></ol></div>
+  </div>
+
+  <h2>Gains</h2>
+  <div class="card gains">
+    <ul class="rows" id="gainRows"></ul>
+    <div class="total"><span>Total gains</span><b id="gainTotal">0</b></div>
+  </div>
+
+  <h2>Spending</h2>
+  <div class="card spends">
+    <ul class="rows" id="spendRows"></ul>
+    <div class="total"><span>Total spending</span><b id="spendTotal">0</b></div>
+  </div>
+
+</div>
+<script>
+(function(){
+  var GAINS=[
+    {key:'spot',name:'Spot collection',amt:120},
+    {key:'walk',name:'2 km walk',amt:300}
+  ];
+  var SPENDS=[
+    {key:'unlock',name:'Unlock / level up Pokémon',amt:400},
+    {key:'lv2',name:'Max move lv.2 unlock',amt:600},
+    {key:'lv3',name:'Max move lv.3 unlock',amt:800},
+    {key:'r1',name:'1-star Dynamax raid',amt:250},
+    {key:'r3',name:'3-star Dynamax raid',amt:400},
+    {key:'leg',name:'Legendary raid',amt:800}
+  ];
+  // Distinct spend sizes the suggestions try; "key" is the row Apply adds to.
+  var TIERS=[
+    {cost:250,label:'1-star raid',key:'r1'},
+    {cost:400,label:'unlock or 3-star raid',key:'unlock'},
+    {cost:600,label:'lv.2 move',key:'lv2'},
+    {cost:800,label:'lv.3 move or legendary raid',key:'lv3'}
+  ];
+  var MAX_SPOTS=20, MAX_WALKS=10, MAX_SPENDS=3, STORE='maxParticlePlanner.v1';
+
+  var state={have:1410,lo:1780,hi:1790,cap:1500,counts:{}};
+  GAINS.concat(SPENDS).forEach(function(a){state.counts[a.key]=0;});
+  try{
+    var saved=JSON.parse(localStorage.getItem(STORE)||'null');
+    if(saved){
+      ['have','lo','hi','cap'].forEach(function(k){if(isFinite(saved[k]))state[k]=+saved[k];});
+      Object.keys(state.counts).forEach(function(k){if(saved.counts&&isFinite(saved.counts[k]))state.counts[k]=+saved.counts[k];});
+    }
+  }catch(e){}
+  function save(){try{localStorage.setItem(STORE,JSON.stringify(state));}catch(e){}}
+
+  var $=function(id){return document.getElementById(id);};
+  var fmt=function(n){return Number(n).toLocaleString('en-US');};
+
+  function buildRows(list,host,sign){
+    list.forEach(function(a){
+      var li=document.createElement('li');
+      li.innerHTML='<div class="name">'+a.name+'<span>'+sign+a.amt+' each</span></div>'+
+        '<div class="step"><button type="button" data-k="'+a.key+'" data-d="-1" aria-label="One less '+a.name+'">−</button>'+
+        '<output id="c_'+a.key+'">0</output>'+
+        '<button type="button" data-k="'+a.key+'" data-d="1" aria-label="One more '+a.name+'">+</button></div>';
+      host.appendChild(li);
+    });
+    host.addEventListener('click',function(e){
+      var b=e.target.closest('button'); if(!b)return;
+      var k=b.getAttribute('data-k');
+      state.counts[k]=Math.max(0,state.counts[k]+(+b.getAttribute('data-d')));
+      render();
+    });
+  }
+  buildRows(GAINS,$('gainRows'),'+');
+  buildRows(SPENDS,$('spendRows'),'−');
+
+  ['have','lo','hi','cap'].forEach(function(id){
+    $(id).value=state[id];
+    $(id).addEventListener('input',function(){
+      var v=parseInt(this.value,10); state[id]=isFinite(v)&&v>=0?v:0; render();
+    });
+  });
+
+  $('reset').addEventListener('click',function(){
+    Object.keys(state.counts).forEach(function(k){state.counts[k]=0;});
+    render();
+  });
+
+  function sum(list){return list.reduce(function(t,a){return t+a.amt*state.counts[a.key];},0);}
+
+  var ALL=GAINS.concat(SPENDS);
+
+  // Find an order for a set of counts where every collection starts below the cap
+  // and every spend is affordable. Returns the steps, or null if no order works.
+  function findOrder(have,counts,cap){
+    var acts=ALL.filter(function(a){return counts[a.key]>0;});
+    var rem=acts.map(function(a){return counts[a.key];});
+    var dead={}, path=[];
+    function go(bal){
+      var left=0,i; for(i=0;i<rem.length;i++)left+=rem[i];
+      if(!left)return true;
+      var id=rem.join(',');
+      if(dead[id])return false;
+      for(i=0;i<acts.length;i++){
+        if(!rem[i])continue;
+        var a=acts[i], isGain=GAINS.indexOf(a)>=0;
+        if(isGain?bal>=cap:bal<a.amt)continue;
+        var next=bal+(isGain?a.amt:-a.amt);
+        rem[i]--; path.push({act:a,gain:isGain,after:next});
+        if(go(next))return true;
+        path.pop(); rem[i]++;
+      }
+      dead[id]=1; return false;
+    }
+    return go(have)?path:null;
+  }
+
+  function withExtra(spots,walks,n){
+    var c={}; Object.keys(state.counts).forEach(function(k){c[k]=state.counts[k];});
+    c.spot+=spots; c.walk+=walks;
+    n.forEach(function(x,j){c[TIERS[j].key]+=x;});
+    return c;
+  }
+
+  // Least extra gain (spots, walks) that lands in [lo,hi] and can actually be ordered; prefers walks.
+  function leastGain(from,lo,hi,n){
+    var opts=[];
+    for(var w=0;w<=MAX_WALKS;w++)for(var s=0;s<=MAX_SPOTS;s++){
+      var g=120*s+300*w, end=from+g;
+      if(end>=lo&&end<=hi)opts.push({gain:g,spots:s,walks:w});
+    }
+    opts.sort(function(a,b){return a.gain-b.gain||b.walks-a.walks;});
+    for(var i=0;i<opts.length;i++){
+      if(findOrder(state.have,withExtra(opts[i].spots,opts[i].walks,n),state.cap))return opts[i];
+    }
+    return null;
+  }
+
+  function suggest(base,lo,hi){
+    var out=[],n=[0,0,0,0];
+    (function rec(i,left){
+      if(i===TIERS.length){
+        var spend=0; for(var j=0;j<n.length;j++)spend+=n[j]*TIERS[j].cost;
+        var g=leastGain(base-spend,lo,hi,n);
+        if(g)out.push({spend:spend,n:n.slice(),gain:g.gain,spots:g.spots,walks:g.walks,lands:base-spend+g.gain});
+        return;
+      }
+      for(var c=0;c<=left;c++){n[i]=c;rec(i+1,left-c);}
+      n[i]=0;
+    })(0,MAX_SPENDS);
+    out.sort(function(a,b){return a.gain-b.gain||a.spend-b.spend;});
+    return out.slice(0,3);
+  }
+
+  function plural(n,one,many){return n+' '+(n===1?one:many);}
+
+  function render(){
+    var gain=sum(GAINS), spend=sum(SPENDS), fin=state.have+gain-spend;
+    var lo=state.lo, hi=state.hi, valid=lo<=hi;
+    var plan=findOrder(state.have,state.counts,state.cap);
+    Object.keys(state.counts).forEach(function(k){$('c_'+k).textContent=state.counts[k];});
+    $('gainTotal').textContent='+'+fmt(gain);
+    $('spendTotal').textContent='−'+fmt(spend);
+    $('final').textContent=fmt(fin);
+    $('warn').hidden=valid;
+
+    var st=$('status'), onTarget=valid&&fin>=lo&&fin<=hi&&!!plan;
+    if(!plan&&fin>=0){st.className='status bad';st.textContent='No order works: collecting stops at '+fmt(state.cap);}
+    else if(fin<0){st.className='status bad';st.textContent='Short by '+fmt(-fin)+'. You would run out.';}
+    else if(!valid){st.className='status bad';st.textContent='Check your target';}
+    else if(onTarget){st.className='status ok';st.textContent='On target';}
+    else if(fin>hi){st.className='status off';st.textContent='Over by '+fmt(fin-hi);}
+    else{st.className='status off';st.textContent='Under by '+fmt(lo-fin);}
+
+    var scale=Math.max(hi,fin,state.have,state.cap,1)*1.08;
+    $('capTick').style.left=(state.cap/scale*100)+'%';
+    $('capKey').textContent='Collect limit '+fmt(state.cap);
+    $('fill').style.width=Math.max(0,Math.min(100,fin/scale*100))+'%';
+    $('band').style.left=(valid?lo/scale*100:0)+'%';
+    $('band').style.width=(valid?Math.max(1.2,(hi-lo)/scale*100):0)+'%';
+    $('bandKey').textContent=valid?'Target '+fmt(lo)+' to '+fmt(hi):'';
+
+    var host=$('routes'); host.innerHTML='';
+    if(!valid){host.innerHTML='<div class="card empty">Fix the target range to see routes.</div>';}
+    else if(onTarget){host.innerHTML='<div class="card empty">You land in the target. Nothing more to collect or spend.</div>';}
+    else{
+      var routes=suggest(fin,lo,hi);
+      if(!routes.length)host.innerHTML='<div class="card empty">No route lands in this range. Try a wider target.</div>';
+      routes.forEach(function(r,i){
+        var parts=[];
+        r.n.forEach(function(c,j){if(c)parts.push(c+'× '+TIERS[j].label);});
+        var collect=r.gain?plural(r.spots,'spot','spots')+' + '+plural(r.walks,'walk','walks')+' (+'+fmt(r.gain)+')':'Collect nothing';
+        var el=document.createElement('div');
+        el.className='card route'+(i===0?' best':'');
+        el.innerHTML='<div class="what"><p class="collect">'+collect+'</p>'+
+          '<p class="extra">'+(r.spend?'Spend '+fmt(r.spend)+': '+parts.join(' + '):'No extra spending')+'</p>'+
+          '<p class="lands">Lands at '+fmt(r.lands)+'</p></div>'+
+          '<button class="apply" type="button">Apply</button>';
+        el.querySelector('button').addEventListener('click',function(){
+          state.counts.spot+=r.spots; state.counts.walk+=r.walks;
+          r.n.forEach(function(c,j){state.counts[TIERS[j].key]+=c;});
+          render();
+        });
+        host.appendChild(el);
+      });
+    }
+    // Ordered plan for the counts as entered
+    var steps=$('steps'); steps.innerHTML='';
+    $('planBlock').hidden=!(plan&&plan.length);
+    if(plan){
+      var groups=[];
+      plan.forEach(function(p){
+        var last=groups[groups.length-1];
+        if(last&&last.act===p.act){last.n++;last.after=p.after;}
+        else groups.push({act:p.act,gain:p.gain,n:1,after:p.after});
+      });
+      groups.forEach(function(g){
+        var li=document.createElement('li');
+        li.innerHTML='<span class="do">'+(g.gain?'Collect ':'Spend ')+g.n+'× '+g.act.name+'</span><span class="bal">'+fmt(g.after)+'</span>';
+        steps.appendChild(li);
+      });
+    }
+    save();
+  }
+  render();
+})();
+</script>
+</body>
+</html>
