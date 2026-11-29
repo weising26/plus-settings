@@ -204,6 +204,22 @@
       <label class="switch"><input id="catchNewOnly" type="checkbox" aria-label="Only new Pokémon"><span class="track"></span></label>
     </div>
 
+    <div class="row catch-v8 hidden">
+      <div class="row-label">
+        <strong>Catch new Pokémon</strong>
+        <span>Pokémon you haven't registered yet (yellow light).</span>
+      </div>
+      <label class="switch"><input id="catchNew" type="checkbox" aria-label="Catch new Pokémon"><span class="track"></span></label>
+    </div>
+
+    <div class="row catch-v8 hidden">
+      <div class="row-label">
+        <strong>Catch registered Pokémon</strong>
+        <span>Pokémon already in your Pokédex (green light).</span>
+      </div>
+      <label class="switch"><input id="catchReg" type="checkbox" aria-label="Catch registered Pokémon"><span class="track"></span></label>
+    </div>
+
     <div class="row">
       <div class="row-label">
         <strong>Auto-spin PokéStops</strong>
@@ -448,6 +464,7 @@
   let hasBuzzV5 = false;      // firmware has the disconnect buzz (settings v5)
   let hasScreenV6 = false;    // firmware has the screen timeout (settings v6)
   let hasCatchV7 = false;     // firmware has "only new Pokemon" (settings v7, byte 1 bit 7)
+  let hasCatchV8 = false;     // firmware has "skip new Pokemon" (settings v8, byte 7 bit 0)
 
   // Web Bluetooth allows one GATT operation at a time, so every read and write
   // goes through this queue.
@@ -515,6 +532,7 @@
     }
     TOGGLES.forEach((k) => { s[k] = !!(flags & FLAGS[k]); });
     s.catchNewOnly = !!(flags & 0x80);
+    s.skipNew = view.byteLength >= 8 && !!(view.getUint8(7) & 0x01);
     return s;
   }
 
@@ -527,6 +545,7 @@
     buf[4] = (s.vibrate ? 0x01 : 0) | (hasBuzzV4 && s.catchBuzz ? 0x02 : 0) | (hasBuzzV4 && s.nonstop ? 0x04 : 0) | (hasBuzzV5 && s.discBuzz ? 0x08 : 0);
     buf[5] = s.repeat;
     buf[6] = hasScreenV6 ? s.screen : 0;
+    buf[7] = hasCatchV8 && s.skipNew ? 0x01 : 0x00;
     return buf;
   }
 
@@ -541,6 +560,14 @@
     };
     TOGGLES.forEach((k) => { s[k] = ui[k].checked; });
     s.catchNewOnly = hasCatchV7 && ui.catchNewOnly.checked;
+    s.skipNew = false;
+    if (hasCatchV8) {
+      // two switches: new / registered
+      const cn = $("catchNew").checked, cr = $("catchReg").checked;
+      s.autoCatch = cn || cr;
+      s.catchNewOnly = cn && !cr;
+      s.skipNew = cr && !cn;
+    }
     return s;
   }
 
@@ -551,6 +578,7 @@
       (!hasBuzzV5 || a.discBuzz === b.discBuzz) &&
       (!hasScreenV6 || a.screen === b.screen) &&
       (!hasCatchV7 || a.catchNewOnly === b.catchNewOnly) &&
+      (!hasCatchV8 || a.skipNew === b.skipNew) &&
       TOGGLES.every((k) => a[k] === b[k]);
   }
 
@@ -750,6 +778,8 @@
   function fillForm(s, slots) {
     TOGGLES.forEach((k) => { ui[k].checked = s[k]; });
     $("catchNewOnly").checked = !!s.catchNewOnly;
+    $("catchNew").checked = s.autoCatch && !s.skipNew;
+    $("catchReg").checked = s.autoCatch && !s.catchNewOnly;
     ui.vibrate.checked = s.vibrate;
     ui.catchBuzz.checked = s.catchBuzz;
     ui.discBuzz.checked = s.discBuzz;
@@ -918,7 +948,10 @@
       hasBuzzV5 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 5;
       hasScreenV6 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 6;
       hasCatchV7 = !!fw && parseInt(fw[1], 10) >= 7;
-      document.querySelectorAll(".catch-v7").forEach((el) => el.classList.toggle("hidden", !hasCatchV7));
+      hasCatchV8 = !!fw && parseInt(fw[1], 10) >= 8;
+      document.querySelectorAll(".catch-v7").forEach((el) => el.classList.toggle("hidden", !hasCatchV7 || hasCatchV8));
+      document.querySelectorAll(".catch-v8").forEach((el) => el.classList.toggle("hidden", !hasCatchV8));
+      ui.autoCatch.closest(".row").classList.toggle("hidden", hasCatchV8);
       ui.nonstopOption.hidden = ui.nonstopOption.disabled = !hasBuzzV4;
       renderInfo(info);
       renderStatus(await gatt(() => chars.status.readValue()));
@@ -1076,6 +1109,8 @@
   TOGGLES.concat(["target", "slot"]).forEach((k) => ui[k].addEventListener("change", refreshDirty));
   ui.catchNewOnly = $("catchNewOnly");
   ui.catchNewOnly.addEventListener("change", refreshDirty);
+  $("catchNew").addEventListener("change", refreshDirty);
+  $("catchReg").addEventListener("change", refreshDirty);
   window.addEventListener("pagehide", disconnect);
 
   checkSupport();

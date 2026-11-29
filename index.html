@@ -161,16 +161,28 @@
       <input id="boardName" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Pai WS" style="max-width:150px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit">
     </div>
 
+    <div class="row v2only hidden">
+      <div class="row-label">
+        <strong>Catch new Pokémon</strong>
+        <span>Pokémon you haven't registered yet. A real Plus+ leaves these for you to press (steady green or yellow light).</span>
+      </div>
+      <label class="switch"><input id="catchNew" type="checkbox" aria-label="Catch new Pokémon"><span class="track"></span></label>
+    </div>
+
     <div class="row">
       <div class="row-label">
-        <strong>Auto-catch Pokémon</strong>
-        <span>Press the button for you when a Pokémon appears. "All" also catches Pokémon you haven't registered yet, which a real Plus+ leaves for you to press (steady green or yellow light). "Only new" catches only those.</span>
+        <strong id="catchRegLabel">Catch registered Pokémon</strong>
+        <span id="catchRegHint">Pokémon already in your Pokédex (blinking green light).</span>
       </div>
-      <select id="catchMode" aria-label="Auto-catch Pokémon">
-        <option value="off">Off</option>
-        <option value="all">All Pokémon</option>
-        <option value="new" id="catchNewOption">Only new Pokémon</option>
-      </select>
+      <label class="switch"><input id="catchReg" type="checkbox" aria-label="Catch registered Pokémon"><span class="track"></span></label>
+    </div>
+
+    <div class="row v3only hidden">
+      <label class="row-label" for="pressDelay">
+        <strong>Delay before pressing</strong>
+        <span>Seconds to wait before pressing for a Pokémon or PokéStop, e.g. 0.6. 0 = right away. Up to 5.</span>
+      </label>
+      <input id="pressDelay" type="number" inputmode="decimal" min="0" max="5" step="0.1" style="max-width:110px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit">
     </div>
 
     <div class="row">
@@ -208,8 +220,8 @@
 
     <div class="row v2only hidden">
       <div class="row-label">
-        <strong>Random delay before pressing</strong>
-        <span>Waits 0.6 to 2.4 s before reacting to a Pokémon or PokéStop, like a person would.</span>
+        <strong id="randomLabel">Random extra delay</strong>
+        <span id="randomHint">Adds a random 0 to 1.8 s on top of the delay before pressing, like a person would.</span>
       </div>
       <label class="switch"><input id="randomDelay" type="checkbox" aria-label="Random delay before pressing"><span class="track"></span></label>
     </div>
@@ -274,6 +286,8 @@
   const FLAG_CATCH = 0x01, FLAG_SPIN = 0x02, FLAG_SLEEP = 0x04;
   // newer firmware (has the name characteristic): bits 3..6
   const FLAG_NEW_ONLY = 0x08, FLAG_MOTION_OFF = 0x10, FLAG_LINK_OFF = 0x20, FLAG_RANDOM_DELAY = 0x40;
+  // settings=3 firmware: bit7 skip new Pokemon, byte 4 delay before pressing x0.1 s
+  const FLAG_SKIP_NEW = 0x80;
   const STAGES = ["Not paired (ready to pair)", "Pairing: staged", "Pairing: committed", "Paired"];
   const RESULTS = {
     1: ["Saved on the device.", "good"],
@@ -288,7 +302,8 @@
     connectBtn: $("connectBtn"), disconnectBtn: $("disconnectBtn"),
     message: $("message"), unsupported: $("unsupported"),
     settingsCard: $("settingsCard"), statusCard: $("statusCard"), dangerCard: $("dangerCard"),
-    catchMode: $("catchMode"), catchNewOption: $("catchNewOption"), autoSpin: $("autoSpin"), sleepData: $("sleepData"), lightSleep: $("lightSleep"),
+    catchNew: $("catchNew"), catchReg: $("catchReg"), catchRegLabel: $("catchRegLabel"), catchRegHint: $("catchRegHint"),
+    pressDelay: $("pressDelay"), randomLabel: $("randomLabel"), randomHint: $("randomHint"), autoSpin: $("autoSpin"), sleepData: $("sleepData"), lightSleep: $("lightSleep"),
     boardName: $("boardName"), randomDelay: $("randomDelay"), alertLink: $("alertLink"), motionWake: $("motionWake"),
     saveBtn: $("saveBtn"), saveNote: $("saveNote"), resetBtn: $("resetBtn"),
     stPaired: $("stPaired"), stStage: $("stStage"), stUptime: $("stUptime"), stBattery: $("stBattery"),
@@ -301,6 +316,7 @@
   let expectingDisconnect = false;
   let busy = false;
   let hasV2 = false;           // firmware with board name and the extra settings
+  let hasV3 = false;           // firmware with "catch registered only" and the press delay
   let deviceName = "";         // board name last read from the device
 
   function showMessage(text, kind) {
@@ -338,7 +354,9 @@
     if (view.byteLength < 4 || view.getUint8(0) !== 1) throw new Error("Unknown settings format from the device.");
     const flags = view.getUint8(1);
     return {
-      catchMode: !(flags & FLAG_CATCH) ? "off" : (flags & FLAG_NEW_ONLY) ? "new" : "all",
+      catchNew: !!(flags & FLAG_CATCH) && !(flags & FLAG_SKIP_NEW),
+      catchReg: !!(flags & FLAG_CATCH) && !(flags & FLAG_NEW_ONLY),
+      pressDelay: view.byteLength >= 5 ? view.getUint8(4) : 0,
       autoSpin: !!(flags & FLAG_SPIN),
       sleepData: !!(flags & FLAG_SLEEP),
       lightSleepMinutes: view.getUint16(2, true),
@@ -351,10 +369,15 @@
   function encodeSettings(s) {
     const buf = new Uint8Array(8);
     buf[0] = 1;
-    buf[1] = (s.catchMode !== "off" ? FLAG_CATCH : 0) | (s.autoSpin ? FLAG_SPIN : 0) | (s.sleepData ? FLAG_SLEEP : 0);
+    const anyCatch = s.catchNew || s.catchReg;
+    buf[1] = (anyCatch ? FLAG_CATCH : 0) | (s.autoSpin ? FLAG_SPIN : 0) | (s.sleepData ? FLAG_SLEEP : 0);
     if (hasV2) {
-      buf[1] |= (s.catchMode === "new" ? FLAG_NEW_ONLY : 0) | (s.randomDelay ? FLAG_RANDOM_DELAY : 0) |
+      buf[1] |= (s.catchNew && !s.catchReg ? FLAG_NEW_ONLY : 0) | (s.randomDelay ? FLAG_RANDOM_DELAY : 0) |
         (s.alertLink ? 0 : FLAG_LINK_OFF) | (s.motionWake ? 0 : FLAG_MOTION_OFF);
+    }
+    if (hasV3) {
+      buf[1] |= s.catchReg && !s.catchNew ? FLAG_SKIP_NEW : 0;
+      buf[4] = s.pressDelay;
     }
     buf[2] = s.lightSleepMinutes & 0xff;
     buf[3] = (s.lightSleepMinutes >> 8) & 0xff;
@@ -363,7 +386,10 @@
 
   function formSettings() {
     return {
-      catchMode: ui.catchMode.value,
+      // older firmware has no separate "catch new" switch: auto-catch is one switch
+      catchNew: hasV2 ? ui.catchNew.checked : ui.catchReg.checked,
+      catchReg: ui.catchReg.checked,
+      pressDelay: hasV3 ? Math.round(Math.min(5, Math.max(0, parseFloat(ui.pressDelay.value) || 0)) * 10) : 0,
       autoSpin: ui.autoSpin.checked,
       sleepData: ui.sleepData.checked,
       lightSleepMinutes: parseInt(ui.lightSleep.value, 10) || 0,
@@ -384,7 +410,9 @@
   }
 
   function fillForm(s) {
-    ui.catchMode.value = s.catchMode;
+    ui.catchNew.checked = s.catchNew;
+    ui.catchReg.checked = s.catchReg;
+    ui.pressDelay.value = (s.pressDelay / 10).toFixed(1);
     ui.randomDelay.checked = s.randomDelay;
     ui.alertLink.checked = s.alertLink;
     ui.motionWake.checked = s.motionWake;
@@ -395,7 +423,8 @@
   }
 
   function sameSettings(a, b) {
-    return !!a && !!b && a.catchMode === b.catchMode && a.autoSpin === b.autoSpin &&
+    return !!a && !!b && a.catchNew === b.catchNew && a.catchReg === b.catchReg &&
+      (!hasV3 || a.pressDelay === b.pressDelay) && a.autoSpin === b.autoSpin &&
       a.sleepData === b.sleepData && a.lightSleepMinutes === b.lightSleepMinutes &&
       (!hasV2 || (a.randomDelay === b.randomDelay && a.alertLink === b.alertLink && a.motionWake === b.motionWake));
   }
@@ -411,7 +440,15 @@
   }
 
   function refreshDirty() {
-    const dirty = !sameSettings(formSettings(), deviceSettings) || (hasV2 && cleanName(ui.boardName.value) !== deviceName);
+    const f = formSettings();
+    // firmware before settings=3 can't catch registered Pokemon but skip new ones
+    const unsupported = hasV2 && !hasV3 && f.catchReg && !f.catchNew;
+    const dirty = !sameSettings(f, deviceSettings) || (hasV2 && cleanName(ui.boardName.value) !== deviceName);
+    if (unsupported) {
+      ui.saveBtn.disabled = true;
+      setNote("This board's firmware can't skip new Pokémon yet. Turn Catch new back on, or update the firmware.", "bad");
+      return;
+    }
     ui.saveBtn.disabled = !dirty || busy;
     if (dirty) setNote("Unsaved changes.", "dirty");
     else if (ui.saveNote.classList.contains("dirty")) setNote("Saved on the device.", "");
@@ -481,8 +518,17 @@
         chars.name = await service.getCharacteristic(NAME);
       } catch (_) { chars.name = null; }
       hasV2 = !!chars.name;
+      let infoText = "";
+      try { infoText = new TextDecoder().decode(await chars.info.readValue()); } catch (_) {}
+      const sv = /settings=(\d+)/.exec(infoText);
+      hasV3 = hasV2 && !!sv && parseInt(sv[1], 10) >= 3;
       document.querySelectorAll(".v2only").forEach((el) => el.classList.toggle("hidden", !hasV2));
-      ui.catchNewOption.hidden = ui.catchNewOption.disabled = !hasV2;
+      document.querySelectorAll(".v3only").forEach((el) => el.classList.toggle("hidden", !hasV3));
+      ui.catchRegLabel.textContent = hasV2 ? "Catch registered Pokémon" : "Auto-catch Pokémon";
+      ui.catchRegHint.textContent = hasV2 ? "Pokémon already in your Pokédex (blinking green light)." : "Press the button for you when a Pokémon appears.";
+      ui.randomLabel.textContent = hasV3 ? "Random extra delay" : "Random delay before pressing";
+      ui.randomHint.textContent = hasV3 ? "Adds a random 0 to 1.8 s on top of the delay before pressing, like a person would."
+        : "Waits 0.6 to 2.4 s before reacting to a Pokémon or PokéStop, like a person would.";
       deviceName = hasV2 ? cleanName(new TextDecoder().decode(await chars.name.readValue())) : "";
       ui.boardName.value = deviceName;
 
@@ -583,8 +629,9 @@
   ui.disconnectBtn.addEventListener("click", disconnect);
   ui.saveBtn.addEventListener("click", save);
   ui.resetBtn.addEventListener("click", resetPairing);
-  [ui.catchMode, ui.autoSpin, ui.sleepData, ui.lightSleep, ui.randomDelay, ui.alertLink, ui.motionWake]
+  [ui.catchNew, ui.catchReg, ui.autoSpin, ui.sleepData, ui.lightSleep, ui.randomDelay, ui.alertLink, ui.motionWake]
     .forEach((el) => el.addEventListener("change", refreshDirty));
+  ui.pressDelay.addEventListener("input", refreshDirty);
   ui.boardName.addEventListener("input", refreshDirty);
   window.addEventListener("pagehide", disconnect);
 
