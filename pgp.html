@@ -387,6 +387,8 @@
     <div class="row"><label class="row-label" for="name3"><strong>Phone 2</strong><span>Second slot</span></label><input id="name3" class="name" maxlength="12" placeholder="Phone 2"></div>
     <div class="row"><label class="row-label" for="name4"><strong>Phone 3</strong><span>Third slot</span></label><input id="name4" class="name" maxlength="12" placeholder="Phone 3"></div>
     <div class="row"><label class="row-label" for="name5"><strong>Phone 4</strong><span>Fourth slot</span></label><input id="name5" class="name" maxlength="12" placeholder="Phone 4"></div>
+    <div class="row phones6 hidden"><label class="row-label" for="name6"><strong>Phone 5</strong><span>Fifth slot</span></label><input id="name6" class="name" maxlength="12" placeholder="Phone 5"></div>
+    <div class="row phones6 hidden"><label class="row-label" for="name7"><strong>Phone 6</strong><span>Sixth slot</span></label><input id="name7" class="name" maxlength="12" placeholder="Phone 6"></div>
     <p class="sub" style="margin-top:8px">Phone slots follow the order phones connect, so a name stays with an account only while it stays connected. Newer hub firmware shows each phone's own Bluetooth name (e.g. POCO F4) instead; a name here is used until it's known.</p>
     <div class="save-bar">
       <span id="namesNote" class="note">Saved on the device.</span>
@@ -423,7 +425,7 @@
   const ALERTS = "5c3a0007" + BASE;  // alert hub firmware only
   const STATS = "5c3a0008" + BASE;   // daily stats firmware only
   const DEVICE_NAME = "Pokemon GO Plus";
-  const ACCOUNT_DEFAULTS = ["Plus+ 1", "Plus+ 2", "Phone 1", "Phone 2", "Phone 3", "Phone 4"];
+  const ACCOUNT_DEFAULTS = ["Plus+ 1", "Plus+ 2", "Phone 1", "Phone 2", "Phone 3", "Phone 4", "Phone 5", "Phone 6"];
   const PROBLEMS = { BOX_FULL: "Pokémon storage full", BAG_FULL: "Item bag full", NO_BALLS: "Out of Poké Balls" };
   const STATES = { 1: "OK", 2: "Not in game", 3: "No signal", 4: "Disconnected", 5: "Waiting for a phone" };
 
@@ -446,7 +448,7 @@
    "stConnections", "stName", "stMac", "stUptime", "stHeap", "restartBox", "restartNowBtn",
    "advertiseBtn", "restartBtn", "alertsCard", "namesCard", "alertList", "ackBtn", "testBtn",
    "namesNote", "namesBtn", "vibrate", "repeat", "catchBuzz", "discBuzz", "screenTimeout", "nonstopOption", "alertSummary", "statsCard", "statsDay", "statsBody", "statsResetBtn"].concat(TOGGLES).forEach((id) => { ui[id] = $(id); });
-  const nameInputs = [0, 1, 2, 3, 4, 5].map((i) => $("name" + i));
+  const nameInputs = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => $("name" + i));
 
   let device = null;
   let chars = {};
@@ -631,12 +633,18 @@
     return Math.floor(sec / 3600) + " h";
   }
 
+  // as many names as the hub has accounts: 6 (4 phones) or 8 (6 phones)
+  function nameCount() {
+    return deviceNames && deviceNames.length >= 8 ? 8 : 6;
+  }
+
   function formNames() {
-    return nameInputs.map((el) => el.value.trim());
+    return nameInputs.slice(0, nameCount()).map((el) => el.value.trim());
   }
 
   function fillNames(names) {
     nameInputs.forEach((el, i) => { el.value = names[i] || ""; });
+    document.querySelectorAll(".phones6").forEach((el) => el.classList.toggle("hidden", nameCount() < 8));
   }
 
   function refreshNamesDirty() {
