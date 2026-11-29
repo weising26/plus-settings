@@ -150,6 +150,10 @@
   table.stats tr.total td { font-weight: 600; border-bottom: 0; }
   footer { color: var(--muted); font-size: 13px; margin-top: 18px; }
   footer p + p { margin-top: 6px; }
+  ol.events { list-style: none; margin: 0; padding: 0; }
+  ol.events li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line, #e3e3e3); font-size: 14px; }
+  ol.events li:first-child { border-top: 0; }
+  ol.events .when { flex: 0 0 74px; color: var(--muted, #777); }
 </style>
 </head>
 <body>
@@ -366,6 +370,36 @@
     </div>
   </section>
 
+  <section id="haCard" class="card hidden" aria-labelledby="haHeading">
+    <h2 id="haHeading">Home Assistant</h2>
+    <p class="sub" style="margin-bottom:8px">The hub joins your WiFi and sends every account to your MQTT broker (e.g. the Mosquitto add-on). Home Assistant finds it by itself as the device "GO Plus Hub": a status, alert and caught-today entity per account, Plus+ battery, a "Hub event" for automations and a "Stop buzzing" button.</p>
+    <div class="row first">
+      <div class="row-label"><strong>Connect to Home Assistant</strong><span id="haState">Off</span></div>
+      <label class="switch"><input id="haEnabled" type="checkbox" aria-label="Connect to Home Assistant"><span class="track"></span></label>
+    </div>
+    <div class="row"><label class="row-label" for="haSsid"><strong>WiFi name</strong><span>2.4 GHz network</span></label><input id="haSsid" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row"><label class="row-label" for="haWifiPass"><strong>WiFi password</strong><span id="haWifiPassHint">Leave empty to keep the saved one</span></label><input id="haWifiPass" type="password" maxlength="64" autocomplete="new-password" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row"><label class="row-label" for="haBroker"><strong>MQTT broker</strong><span>e.g. mqtt://192.168.1.10:1883 (your Home Assistant's address)</span></label><input id="haBroker" type="text" maxlength="96" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mqtt://192.168.1.10:1883" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row"><label class="row-label" for="haUser"><strong>MQTT user</strong><span>A Home Assistant user, or a Mosquitto login</span></label><input id="haUser" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row"><label class="row-label" for="haMqttPass"><strong>MQTT password</strong><span id="haMqttPassHint">Leave empty to keep the saved one</span></label><input id="haMqttPass" type="password" maxlength="64" autocomplete="new-password" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <p class="sub" style="margin-top:8px">Passwords are stored on the hub and never shown again. Anyone nearby with this page could change them, like any other setting here.</p>
+    <div class="save-bar">
+      <span id="haNote" class="note"></span>
+      <button id="haSaveBtn" class="primary">Save and connect</button>
+    </div>
+  </section>
+
+  <section id="eventsCard" class="card hidden" aria-labelledby="eventsHeading">
+    <h2 id="eventsHeading">Recent events</h2>
+    <ol id="eventsList" class="events" aria-live="polite"><li class="sub">Loading…</li></ol>
+    <p class="sub" style="margin-top:8px">Kept in the device's memory, so they're gone after a restart.</p>
+    <div class="actions" style="margin-top:12px">
+      <button id="eventsNewerBtn" class="secondary" disabled>Newer</button>
+      <button id="eventsOlderBtn" class="secondary">Older</button>
+      <button id="eventsRefreshBtn" class="secondary">Refresh</button>
+    </div>
+  </section>
+
   <section id="statsCard" class="card hidden" aria-labelledby="statsHeading">
     <div class="stats-head">
       <h2 id="statsHeading" style="margin:0">Daily stats</h2>
@@ -423,6 +457,9 @@
   const INFO = "5c3a0005" + BASE;
   const NAMES = "5c3a0006" + BASE;   // alert hub firmware only
   const ALERTS = "5c3a0007" + BASE;  // alert hub firmware only
+  const EVENTS = "5c3a0009" + BASE;  // settings v9: recent events
+  const HA = "5c3a000a" + BASE;      // settings v10: Home Assistant link
+  const EVENTS_KEPT = 48;
   const STATS = "5c3a0008" + BASE;   // daily stats firmware only
   const DEVICE_NAME = "Pokemon GO Plus";
   const ACCOUNT_DEFAULTS = ["Plus+ 1", "Plus+ 2", "Phone 1", "Phone 2", "Phone 3", "Phone 4", "Phone 5", "Phone 6"];
@@ -447,7 +484,7 @@
    "settingsCard", "statusCard", "actionsCard", "target", "slot", "saveBtn", "saveNote",
    "stConnections", "stName", "stMac", "stUptime", "stHeap", "restartBox", "restartNowBtn",
    "advertiseBtn", "restartBtn", "alertsCard", "namesCard", "alertList", "ackBtn", "testBtn",
-   "namesNote", "namesBtn", "vibrate", "repeat", "catchBuzz", "discBuzz", "screenTimeout", "nonstopOption", "alertSummary", "statsCard", "statsDay", "statsBody", "statsResetBtn"].concat(TOGGLES).forEach((id) => { ui[id] = $(id); });
+   "namesNote", "namesBtn", "vibrate", "repeat", "catchBuzz", "discBuzz", "screenTimeout", "nonstopOption", "alertSummary", "statsCard", "statsDay", "statsBody", "statsResetBtn", "eventsCard", "eventsList", "eventsNewerBtn", "eventsOlderBtn", "eventsRefreshBtn"].concat(TOGGLES).forEach((id) => { ui[id] = $(id); });
   const nameInputs = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => $("name" + i));
 
   let device = null;
@@ -494,6 +531,8 @@
     [ui.settingsCard, ui.statusCard, ui.actionsCard].forEach((el) => el.classList.toggle("hidden", !connected));
     [ui.alertsCard, ui.namesCard].forEach((el) => el.classList.toggle("hidden", !connected || !hasAlerts));
     ui.statsCard.classList.toggle("hidden", !connected || !hasStats);
+    ui.eventsCard.classList.toggle("hidden", !connected || !chars.events);
+    $("haCard").classList.toggle("hidden", !connected || !chars.ha);
     document.querySelectorAll(".alert-setting").forEach((el) => el.classList.toggle("hidden", !hasAlerts));
     document.querySelectorAll(".buzz-v4").forEach((el) => el.classList.toggle("hidden", !hasBuzzV4));
     document.querySelectorAll(".buzz-v5").forEach((el) => el.classList.toggle("hidden", !hasBuzzV5));
@@ -588,8 +627,8 @@
   function renderAlerts(text) {
     // "index,name,state,problems,acked,age,disc" (disc from firmware v5)
     const rows = text.split("\n").filter(Boolean).map((line) => {
-      const [index, name, state, problem, acked, age, disc] = line.split(",");
-      const r = { index: +index, name, state: +state, problem, acked: acked === "1", age: +age, disc: disc === "1" };
+      const [index, name, state, problem, acked, age, disc, bat] = line.split(",");
+      const r = { index: +index, name, state: +state, problem, acked: acked === "1", age: +age, disc: disc === "1", bat: +bat || 0 };
       r.dropped = r.state === 3 || r.state === 4; // no signal / disconnected: shown instead of problems
       r.hasProblem = r.problem !== "NONE" && !r.dropped;
       r.alert = (r.hasProblem && !r.acked) || r.disc;
@@ -622,6 +661,8 @@
       state.textContent = r.hasProblem
         ? r.problem.split("+").sort((a, b) => Object.keys(PROBLEMS).indexOf(a) - Object.keys(PROBLEMS).indexOf(b)).map((p) => PROBLEMS[p] || p).join(" + ") + " · " + formatAge(r.age) + (r.acked ? " · seen" : "")
         : (STATES[r.state] || "") + (r.dropped && !r.disc ? " · seen" : "");
+      // Plus+ battery (firmware v9), e.g. "Battery 3.92 V" or "Low battery 3.41 V"
+      if (r.bat > 0) state.textContent += " · " + (r.bat < 3450 ? "Low battery " : "Battery ") + (r.bat / 1000).toFixed(2) + " V";
       row.append(name, state);
       ui.alertList.appendChild(row);
     });
@@ -664,8 +705,10 @@
     const lines = text.split("\n").filter(Boolean);
     const head = (lines.shift() || "").split(",");
     const rows = lines.map((line) => {
-      const v = line.split(",").map((x) => parseInt(x, 10) || 0);
-      return { index: v[0], caught: v[1], fled: v[2], spun: v[3], boxFull: v[4], noBalls: v[5], bagFull: v[6] };
+      const raw = line.split(",");
+      const v = raw.map((x) => parseInt(x, 10) || 0);
+      // 8th field (firmware v9): the phone this row belongs to
+      return { index: v[0], caught: v[1], fled: v[2], spun: v[3], boxFull: v[4], noBalls: v[5], bagFull: v[6], name: raw[7] || "" };
     });
     return { day: parseInt(head[1], 10), clockKnown: head[2] === "1", today: parseInt(head[3], 10), rows };
   }
@@ -718,7 +761,7 @@
       const tr = body.insertRow();
       const name = tr.insertCell();
       const strong = document.createElement("strong");
-      strong.textContent = accountName(r.index);
+      strong.textContent = r.name || accountName(r.index);
       name.appendChild(strong);
       const problems = [[r.boxFull, "Pokémon storage full"], [r.bagFull, "item bag full"], [r.noBalls, "out of balls"]]
         .filter(([n]) => n > 0).map(([n, label]) => label + " ×" + n);
@@ -932,6 +975,13 @@
         hasAlerts = false;
       }
       try {
+        chars.events = await service.getCharacteristic(EVENTS);
+      } catch (_) { chars.events = null; }
+      try {
+        chars.ha = await service.getCharacteristic(HA);
+      } catch (_) { chars.ha = null; }
+      eventsSkip = 0;
+      try {
         chars.stats = await service.getCharacteristic(STATS);
         hasStats = true;
       } catch (_) {
@@ -949,6 +999,8 @@
         await sendTime();
         await readStats();
       }
+      if (chars.events) await readEvents();
+      if (chars.ha) await readHa();
 
       const info = parseInfo(new TextDecoder().decode(await gatt(() => chars.info.readValue())));
       const fw = /settings v(\d+)/.exec(info.fw || "");
@@ -1104,6 +1156,128 @@
   ui.namesBtn.addEventListener("click", saveNames);
   ui.statsDay.addEventListener("change", () => readStats().catch((err) => showMessage("Couldn't read the stats: " + err.message, "bad")));
   ui.statsResetBtn.addEventListener("click", resetStats);
+  // ---- recent events (newest first) ----
+  let eventsSkip = 0;
+  const EVENTS_PAGE = 10;
+
+  function formatAgo(sec) {
+    if (sec < 60) return sec + " s ago";
+    if (sec < 3600) return Math.floor(sec / 60) + " min ago";
+    if (sec < 86400) return Math.floor(sec / 3600) + " h " + Math.floor((sec % 3600) / 60) + " min ago";
+    return Math.floor(sec / 86400) + " d ago";
+  }
+
+  function renderEvents(text) {
+    const lines = text.split("\n").filter(Boolean);
+    const head = (lines.shift() || "").split(",");
+    const now = parseInt(head[1], 10) || 0;
+    const total = parseInt(head[2], 10) || 0;
+    ui.eventsList.textContent = "";
+    if (!lines.length) {
+      const li = document.createElement("li");
+      li.className = "sub";
+      li.textContent = total ? "No older events kept." : "Nothing yet since the last restart.";
+      ui.eventsList.appendChild(li);
+    }
+    lines.slice(0, EVENTS_PAGE).forEach((line) => {
+      const i = line.indexOf(",");
+      const li = document.createElement("li");
+      const when = document.createElement("span");
+      when.className = "when";
+      when.textContent = formatAgo(Math.max(0, now - (parseInt(line.slice(0, i), 10) || 0)));
+      const what = document.createElement("span");
+      what.textContent = line.slice(i + 1);
+      li.append(when, what);
+      ui.eventsList.appendChild(li);
+    });
+    const kept = Math.min(total, EVENTS_KEPT);
+    ui.eventsOlderBtn.disabled = eventsSkip + EVENTS_PAGE >= kept;
+    ui.eventsNewerBtn.disabled = eventsSkip === 0;
+  }
+
+  async function readEvents() {
+    if (!chars.events) return;
+    const view = await gatt(async () => {
+      await chars.events.writeValueWithResponse(new Uint8Array([eventsSkip]));
+      return chars.events.readValue();
+    });
+    renderEvents(new TextDecoder().decode(view));
+  }
+
+  function showEventsError(err) { showMessage("Couldn't read the events: " + err.message, "bad"); }
+  // ---- Home Assistant link (firmware v10) ----
+  const HA_FIELDS = { ssid: 1, wifiPass: 2, broker: 3, user: 4, mqttPass: 5, enable: 6 };
+  let haInfo = null;
+
+  function parseKv(text) {
+    const out = {};
+    text.split(";").forEach((kv) => { const i = kv.indexOf("="); if (i > 0) out[kv.slice(0, i)] = kv.slice(i + 1); });
+    return out;
+  }
+
+  function renderHa(info) {
+    haInfo = info;
+    const on = info.enabled === "1";
+    $("haEnabled").checked = on;
+    $("haSsid").value = info.ssid || "";
+    $("haBroker").value = info.broker || "";
+    $("haUser").value = info.user || "";
+    $("haWifiPassHint").textContent = info.wifi_pass_set === "1" ? "Saved. Leave empty to keep it" : "Not set";
+    $("haMqttPassHint").textContent = info.mqtt_pass_set === "1" ? "Saved. Leave empty to keep it" : "Not set";
+    $("haState").textContent = !on ? "Off"
+      : "WiFi " + (info.wifi === "connected" ? "connected" + (info.ip ? " (" + info.ip + ")" : "") : "connecting…") +
+        " · MQTT " + (info.mqtt === "connected" ? "connected" : "connecting…");
+  }
+
+  async function readHa() {
+    if (!chars.ha) return;
+    renderHa(parseKv(new TextDecoder().decode(await gatt(() => chars.ha.readValue()))));
+  }
+
+  async function saveHa() {
+    if (!chars.ha) return;
+    const enc = new TextEncoder();
+    const send = (field, value) => gatt(() => chars.ha.writeValueWithResponse(new Uint8Array([field, ...enc.encode(value)])));
+    const broker = $("haBroker").value.trim();
+    if ($("haEnabled").checked && (!$("haSsid").value.trim() || !/^mqtt:\/\/[^\s]+$/.test(broker))) {
+      $("haNote").textContent = "Fill in the WiFi name and a broker like mqtt://192.168.1.10:1883.";
+      $("haNote").className = "note bad";
+      return;
+    }
+    $("haSaveBtn").disabled = true;
+    $("haNote").textContent = "Saving…";
+    $("haNote").className = "note";
+    try {
+      await send(HA_FIELDS.ssid, $("haSsid").value.trim());
+      if ($("haWifiPass").value) await send(HA_FIELDS.wifiPass, $("haWifiPass").value);
+      await send(HA_FIELDS.broker, broker);
+      await send(HA_FIELDS.user, $("haUser").value.trim());
+      if ($("haMqttPass").value) await send(HA_FIELDS.mqttPass, $("haMqttPass").value);
+      await send(HA_FIELDS.enable, $("haEnabled").checked ? "1" : "0");
+      const st = renderStatus(await gatt(() => chars.status.readValue()));
+      $("haWifiPass").value = "";
+      $("haMqttPass").value = "";
+      if (st && st.result === 3) {
+        $("haNote").textContent = "The hub rejected that. Use plain letters, and a broker starting with mqtt://.";
+        $("haNote").className = "note bad";
+      } else {
+        $("haNote").textContent = $("haEnabled").checked ? "Saved. Connecting…" : "Saved. Home Assistant link off.";
+        $("haNote").className = "note good";
+      }
+      await new Promise((r) => setTimeout(r, 4000));
+      await readHa();
+    } catch (err) {
+      $("haNote").textContent = "Save failed: " + err.message;
+      $("haNote").className = "note bad";
+    } finally {
+      $("haSaveBtn").disabled = false;
+    }
+  }
+  $("haSaveBtn").addEventListener("click", saveHa);
+  ui.eventsRefreshBtn.addEventListener("click", () => { eventsSkip = 0; readEvents().catch(showEventsError); });
+  ui.eventsOlderBtn.addEventListener("click", () => { eventsSkip += EVENTS_PAGE; readEvents().catch(showEventsError); });
+  ui.eventsNewerBtn.addEventListener("click", () => { eventsSkip = Math.max(0, eventsSkip - EVENTS_PAGE); readEvents().catch(showEventsError); });
+
   nameInputs.forEach((el) => el.addEventListener("input", refreshNamesDirty));
   ui.ackBtn.addEventListener("click", () => alertCommand(CMD_ACK, ""));
   ui.testBtn.addEventListener("click", () => alertCommand(CMD_TEST, "Test alerts switched. Press Test alerts again to clear them."));
