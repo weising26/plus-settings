@@ -196,6 +196,14 @@
       <label class="switch"><input id="autoCatch" type="checkbox" aria-label="Auto-catch Pokémon"><span class="track"></span></label>
     </div>
 
+    <div class="row catch-v7 hidden">
+      <div class="row-label">
+        <strong>Only new Pokémon</strong>
+        <span>With auto-catch on, catch only Pokémon you haven't registered yet (the game flashes yellow instead of green). Auto-catch off leaves every Pokémon alone.</span>
+      </div>
+      <label class="switch"><input id="catchNewOnly" type="checkbox" aria-label="Only new Pokémon"><span class="track"></span></label>
+    </div>
+
     <div class="row">
       <div class="row-label">
         <strong>Auto-spin PokéStops</strong>
@@ -439,6 +447,7 @@
   let hasBuzzV4 = false;      // firmware has catch buzz and nonstop buzz (settings v4)
   let hasBuzzV5 = false;      // firmware has the disconnect buzz (settings v5)
   let hasScreenV6 = false;    // firmware has the screen timeout (settings v6)
+  let hasCatchV7 = false;     // firmware has "only new Pokemon" (settings v7, byte 1 bit 7)
 
   // Web Bluetooth allows one GATT operation at a time, so every read and write
   // goes through this queue.
@@ -505,13 +514,14 @@
       s.repeat = view.getUint8(5);
     }
     TOGGLES.forEach((k) => { s[k] = !!(flags & FLAGS[k]); });
+    s.catchNewOnly = !!(flags & 0x80);
     return s;
   }
 
   function encodeSettings(s) {
     const buf = new Uint8Array(8);
     buf[0] = deviceSettings && deviceSettings.format === 2 ? 2 : 1;
-    buf[1] = TOGGLES.reduce((f, k) => f | (s[k] ? FLAGS[k] : 0), 0);
+    buf[1] = TOGGLES.reduce((f, k) => f | (s[k] ? FLAGS[k] : 0), 0) | (hasCatchV7 && s.catchNewOnly ? 0x80 : 0);
     buf[2] = s.target;
     buf[3] = s.slot;
     buf[4] = (s.vibrate ? 0x01 : 0) | (hasBuzzV4 && s.catchBuzz ? 0x02 : 0) | (hasBuzzV4 && s.nonstop ? 0x04 : 0) | (hasBuzzV5 && s.discBuzz ? 0x08 : 0);
@@ -530,6 +540,7 @@
       repeat: ui.repeat.value === "nonstop" ? (deviceSettings ? deviceSettings.repeat : 5) : parseInt(ui.repeat.value, 10) || 0,
     };
     TOGGLES.forEach((k) => { s[k] = ui[k].checked; });
+    s.catchNewOnly = hasCatchV7 && ui.catchNewOnly.checked;
     return s;
   }
 
@@ -539,6 +550,7 @@
       (!hasBuzzV4 || (a.catchBuzz === b.catchBuzz && a.nonstop === b.nonstop)) &&
       (!hasBuzzV5 || a.discBuzz === b.discBuzz) &&
       (!hasScreenV6 || a.screen === b.screen) &&
+      (!hasCatchV7 || a.catchNewOnly === b.catchNewOnly) &&
       TOGGLES.every((k) => a[k] === b[k]);
   }
 
@@ -737,6 +749,7 @@
 
   function fillForm(s, slots) {
     TOGGLES.forEach((k) => { ui[k].checked = s[k]; });
+    $("catchNewOnly").checked = !!s.catchNewOnly;
     ui.vibrate.checked = s.vibrate;
     ui.catchBuzz.checked = s.catchBuzz;
     ui.discBuzz.checked = s.discBuzz;
@@ -904,6 +917,8 @@
       hasBuzzV4 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 4;
       hasBuzzV5 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 5;
       hasScreenV6 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 6;
+      hasCatchV7 = !!fw && parseInt(fw[1], 10) >= 7;
+      document.querySelectorAll(".catch-v7").forEach((el) => el.classList.toggle("hidden", !hasCatchV7));
       ui.nonstopOption.hidden = ui.nonstopOption.disabled = !hasBuzzV4;
       renderInfo(info);
       renderStatus(await gatt(() => chars.status.readValue()));
@@ -1059,6 +1074,8 @@
   ui.restartNowBtn.addEventListener("click", restart);
   ui.advertiseBtn.addEventListener("click", advertise);
   TOGGLES.concat(["target", "slot"]).forEach((k) => ui[k].addEventListener("change", refreshDirty));
+  ui.catchNewOnly = $("catchNewOnly");
+  ui.catchNewOnly.addEventListener("change", refreshDirty);
   window.addEventListener("pagehide", disconnect);
 
   checkSupport();

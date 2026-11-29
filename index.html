@@ -153,12 +153,24 @@
   <section id="settingsCard" class="card hidden" aria-labelledby="settingsHeading">
     <h2 id="settingsHeading">Settings</h2>
 
+    <div class="row v2only hidden">
+      <label class="row-label" for="boardName">
+        <strong>Board name</strong>
+        <span>Shown here after you connect and on the hub's screen, e.g. Pai WS. Up to 16 letters.</span>
+      </label>
+      <input id="boardName" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="e.g. Pai WS" style="max-width:150px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit">
+    </div>
+
     <div class="row">
       <div class="row-label">
         <strong>Auto-catch Pokémon</strong>
-        <span>Press the button for you when a Pokémon appears.</span>
+        <span>Press the button for you when a Pokémon appears. "All" also catches Pokémon you haven't registered yet, which a real Plus+ leaves for you to press (steady green or yellow light). "Only new" catches only those.</span>
       </div>
-      <label class="switch"><input id="autoCatch" type="checkbox" aria-label="Auto-catch Pokémon"><span class="track"></span></label>
+      <select id="catchMode" aria-label="Auto-catch Pokémon">
+        <option value="off">Off</option>
+        <option value="all">All Pokémon</option>
+        <option value="new" id="catchNewOption">Only new Pokémon</option>
+      </select>
     </div>
 
     <div class="row">
@@ -192,6 +204,30 @@
         <option value="120">2 hours</option>
         <option value="240">4 hours</option>
       </select>
+    </div>
+
+    <div class="row v2only hidden">
+      <div class="row-label">
+        <strong>Random delay before pressing</strong>
+        <span>Waits 0.6 to 2.4 s before reacting to a Pokémon or PokéStop, like a person would.</span>
+      </div>
+      <label class="switch"><input id="randomDelay" type="checkbox" aria-label="Random delay before pressing"><span class="track"></span></label>
+    </div>
+
+    <div class="row v2only hidden">
+      <div class="row-label">
+        <strong>Alert link to the hub</strong>
+        <span>Send problems, catches and this board's name to the alert hub over the D6 wire. Off hides this board's row on the hub.</span>
+      </div>
+      <label class="switch"><input id="alertLink" type="checkbox" aria-label="Alert link to the hub"><span class="track"></span></label>
+    </div>
+
+    <div class="row v2only hidden">
+      <div class="row-label">
+        <strong>Moving wakes the hub screen</strong>
+        <span>Picking up or tapping the board turns the hub's screen on (Sense board only).</span>
+      </div>
+      <label class="switch"><input id="motionWake" type="checkbox" aria-label="Moving wakes the hub screen"><span class="track"></span></label>
     </div>
 
     <div class="save-bar">
@@ -232,9 +268,12 @@
   const STATUS  = "b7a40003-3c1e-4f8a-9d62-5e1f0c7a9b30";
   const COMMAND = "b7a40004-3c1e-4f8a-9d62-5e1f0c7a9b30";
   const INFO    = "b7a40005-3c1e-4f8a-9d62-5e1f0c7a9b30";
+  const NAME    = "b7a40006-3c1e-4f8a-9d62-5e1f0c7a9b30";  // newer firmware only
   const DEVICE_NAME = "Pokemon GO Plus +";
 
   const FLAG_CATCH = 0x01, FLAG_SPIN = 0x02, FLAG_SLEEP = 0x04;
+  // newer firmware (has the name characteristic): bits 3..6
+  const FLAG_NEW_ONLY = 0x08, FLAG_MOTION_OFF = 0x10, FLAG_LINK_OFF = 0x20, FLAG_RANDOM_DELAY = 0x40;
   const STAGES = ["Not paired (ready to pair)", "Pairing: staged", "Pairing: committed", "Paired"];
   const RESULTS = {
     1: ["Saved on the device.", "good"],
@@ -249,7 +288,8 @@
     connectBtn: $("connectBtn"), disconnectBtn: $("disconnectBtn"),
     message: $("message"), unsupported: $("unsupported"),
     settingsCard: $("settingsCard"), statusCard: $("statusCard"), dangerCard: $("dangerCard"),
-    autoCatch: $("autoCatch"), autoSpin: $("autoSpin"), sleepData: $("sleepData"), lightSleep: $("lightSleep"),
+    catchMode: $("catchMode"), catchNewOption: $("catchNewOption"), autoSpin: $("autoSpin"), sleepData: $("sleepData"), lightSleep: $("lightSleep"),
+    boardName: $("boardName"), randomDelay: $("randomDelay"), alertLink: $("alertLink"), motionWake: $("motionWake"),
     saveBtn: $("saveBtn"), saveNote: $("saveNote"), resetBtn: $("resetBtn"),
     stPaired: $("stPaired"), stStage: $("stStage"), stUptime: $("stUptime"), stBattery: $("stBattery"),
     infoLine: $("infoLine"),
@@ -260,6 +300,8 @@
   let deviceSettings = null;   // last value read from the device
   let expectingDisconnect = false;
   let busy = false;
+  let hasV2 = false;           // firmware with board name and the extra settings
+  let deviceName = "";         // board name last read from the device
 
   function showMessage(text, kind) {
     if (!text) { ui.message.classList.add("hidden"); return; }
@@ -296,17 +338,24 @@
     if (view.byteLength < 4 || view.getUint8(0) !== 1) throw new Error("Unknown settings format from the device.");
     const flags = view.getUint8(1);
     return {
-      autoCatch: !!(flags & FLAG_CATCH),
+      catchMode: !(flags & FLAG_CATCH) ? "off" : (flags & FLAG_NEW_ONLY) ? "new" : "all",
       autoSpin: !!(flags & FLAG_SPIN),
       sleepData: !!(flags & FLAG_SLEEP),
       lightSleepMinutes: view.getUint16(2, true),
+      randomDelay: !!(flags & FLAG_RANDOM_DELAY),
+      alertLink: !(flags & FLAG_LINK_OFF),
+      motionWake: !(flags & FLAG_MOTION_OFF),
     };
   }
 
   function encodeSettings(s) {
     const buf = new Uint8Array(8);
     buf[0] = 1;
-    buf[1] = (s.autoCatch ? FLAG_CATCH : 0) | (s.autoSpin ? FLAG_SPIN : 0) | (s.sleepData ? FLAG_SLEEP : 0);
+    buf[1] = (s.catchMode !== "off" ? FLAG_CATCH : 0) | (s.autoSpin ? FLAG_SPIN : 0) | (s.sleepData ? FLAG_SLEEP : 0);
+    if (hasV2) {
+      buf[1] |= (s.catchMode === "new" ? FLAG_NEW_ONLY : 0) | (s.randomDelay ? FLAG_RANDOM_DELAY : 0) |
+        (s.alertLink ? 0 : FLAG_LINK_OFF) | (s.motionWake ? 0 : FLAG_MOTION_OFF);
+    }
     buf[2] = s.lightSleepMinutes & 0xff;
     buf[3] = (s.lightSleepMinutes >> 8) & 0xff;
     return buf;
@@ -314,10 +363,13 @@
 
   function formSettings() {
     return {
-      autoCatch: ui.autoCatch.checked,
+      catchMode: ui.catchMode.value,
       autoSpin: ui.autoSpin.checked,
       sleepData: ui.sleepData.checked,
       lightSleepMinutes: parseInt(ui.lightSleep.value, 10) || 0,
+      randomDelay: ui.randomDelay.checked,
+      alertLink: ui.alertLink.checked,
+      motionWake: ui.motionWake.checked,
     };
   }
 
@@ -332,7 +384,10 @@
   }
 
   function fillForm(s) {
-    ui.autoCatch.checked = s.autoCatch;
+    ui.catchMode.value = s.catchMode;
+    ui.randomDelay.checked = s.randomDelay;
+    ui.alertLink.checked = s.alertLink;
+    ui.motionWake.checked = s.motionWake;
     ui.autoSpin.checked = s.autoSpin;
     ui.sleepData.checked = s.sleepData;
     ensureOption(s.lightSleepMinutes);
@@ -340,8 +395,14 @@
   }
 
   function sameSettings(a, b) {
-    return !!a && !!b && a.autoCatch === b.autoCatch && a.autoSpin === b.autoSpin &&
-      a.sleepData === b.sleepData && a.lightSleepMinutes === b.lightSleepMinutes;
+    return !!a && !!b && a.catchMode === b.catchMode && a.autoSpin === b.autoSpin &&
+      a.sleepData === b.sleepData && a.lightSleepMinutes === b.lightSleepMinutes &&
+      (!hasV2 || (a.randomDelay === b.randomDelay && a.alertLink === b.alertLink && a.motionWake === b.motionWake));
+  }
+
+  // board name rules (matches pp_user_settings.cpp): printable ASCII, no commas, 16 max
+  function cleanName(s) {
+    return String(s).replace(/[^\x20-\x7e]|,/g, "").trim().slice(0, 16);
   }
 
   function setNote(text, kind) {
@@ -350,7 +411,7 @@
   }
 
   function refreshDirty() {
-    const dirty = !sameSettings(formSettings(), deviceSettings);
+    const dirty = !sameSettings(formSettings(), deviceSettings) || (hasV2 && cleanName(ui.boardName.value) !== deviceName);
     ui.saveBtn.disabled = !dirty || busy;
     if (dirty) setNote("Unsaved changes.", "dirty");
     else if (ui.saveNote.classList.contains("dirty")) setNote("Saved on the device.", "");
@@ -416,6 +477,14 @@
         command: await service.getCharacteristic(COMMAND),
         info: await service.getCharacteristic(INFO),
       };
+      try {
+        chars.name = await service.getCharacteristic(NAME);
+      } catch (_) { chars.name = null; }
+      hasV2 = !!chars.name;
+      document.querySelectorAll(".v2only").forEach((el) => el.classList.toggle("hidden", !hasV2));
+      ui.catchNewOption.hidden = ui.catchNewOption.disabled = !hasV2;
+      deviceName = hasV2 ? cleanName(new TextDecoder().decode(await chars.name.readValue())) : "";
+      ui.boardName.value = deviceName;
 
       deviceSettings = decodeSettings(await chars.value.readValue());
       fillForm(deviceSettings);
@@ -428,7 +497,8 @@
       chars.status.addEventListener("characteristicvaluechanged", onStatusNotify);
       await chars.status.startNotifications();
 
-      setConnState("on", "Connected", device.name || DEVICE_NAME);
+      setConnState("on", deviceName ? "Connected to " + deviceName : "Connected",
+        deviceName ? (device.name || DEVICE_NAME) : hasV2 ? "No board name yet: set one below." : (device.name || DEVICE_NAME));
       refreshDirty();
     } catch (err) {
       expectingDisconnect = true;
@@ -456,17 +526,26 @@
   async function save() {
     if (!chars.value) return;
     const wanted = formSettings();
+    const wantedName = hasV2 ? cleanName(ui.boardName.value) : "";
     busy = true;
     ui.saveBtn.disabled = true;
     setNote("Saving…", "");
     try {
       await chars.value.writeValueWithResponse(encodeSettings(wanted));
+      if (hasV2 && wantedName !== deviceName) {
+        await chars.name.writeValueWithResponse(new TextEncoder().encode(wantedName));
+      }
       // The device saves to flash from its main loop; give it a moment, then read back.
       await new Promise((r) => setTimeout(r, 400));
       deviceSettings = decodeSettings(await chars.value.readValue());
       const result = renderStatus(await chars.status.readValue());
       fillForm(deviceSettings);
-      if (!sameSettings(wanted, deviceSettings)) {
+      if (hasV2) {
+        deviceName = cleanName(new TextDecoder().decode(await chars.name.readValue()));
+        ui.boardName.value = deviceName;
+        setConnState("on", deviceName ? "Connected to " + deviceName : "Connected", device.name || DEVICE_NAME);
+      }
+      if (!sameSettings(wanted, deviceSettings) || (hasV2 && wantedName !== deviceName)) {
         setNote("The device didn't keep those settings. Try again.", "bad");
       } else if (result && RESULTS[result]) {
         setNote(RESULTS[result][0], RESULTS[result][1]);
@@ -504,7 +583,9 @@
   ui.disconnectBtn.addEventListener("click", disconnect);
   ui.saveBtn.addEventListener("click", save);
   ui.resetBtn.addEventListener("click", resetPairing);
-  [ui.autoCatch, ui.autoSpin, ui.sleepData, ui.lightSleep].forEach((el) => el.addEventListener("change", refreshDirty));
+  [ui.catchMode, ui.autoSpin, ui.sleepData, ui.lightSleep, ui.randomDelay, ui.alertLink, ui.motionWake]
+    .forEach((el) => el.addEventListener("change", refreshDirty));
+  ui.boardName.addEventListener("input", refreshDirty);
   window.addEventListener("pagehide", disconnect);
 
   checkSupport();
