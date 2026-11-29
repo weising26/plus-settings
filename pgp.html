@@ -1264,8 +1264,21 @@
         $("haNote").textContent = $("haEnabled").checked ? "Saved. Connecting…" : "Saved. Home Assistant link off.";
         $("haNote").className = "note good";
       }
-      await new Promise((r) => setTimeout(r, 4000));
-      await readHa();
+      // WiFi and the broker take 10-20 s: check every 3 s for up to 45 s
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        await readHa();
+        if (!$("haEnabled").checked || (haInfo && haInfo.mqtt === "connected")) break;
+      }
+      if ($("haEnabled").checked && haInfo && haInfo.mqtt !== "connected") {
+        $("haNote").textContent = haInfo.wifi !== "connected"
+          ? "Still joining WiFi. Check the WiFi name and password (2.4 GHz)."
+          : "WiFi is on, but the broker doesn't answer. Check the broker address, user and password.";
+        $("haNote").className = "note bad";
+      } else if ($("haEnabled").checked) {
+        $("haNote").textContent = "Connected. Look for \u201cGO Plus Hub\u201d in Home Assistant.";
+        $("haNote").className = "note good";
+      }
     } catch (err) {
       $("haNote").textContent = "Save failed: " + err.message;
       $("haNote").className = "note bad";
