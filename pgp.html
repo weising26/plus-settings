@@ -382,6 +382,21 @@
     <div class="row"><label class="row-label" for="haBroker"><strong>MQTT broker</strong><span>e.g. mqtt://192.168.1.10:1883 (your Home Assistant's address)</span></label><input id="haBroker" type="text" maxlength="96" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mqtt://192.168.1.10:1883" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <div class="row"><label class="row-label" for="haUser"><strong>MQTT user</strong><span>A Home Assistant user, or a Mosquitto login</span></label><input id="haUser" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <div class="row"><label class="row-label" for="haMqttPass"><strong>MQTT password</strong><span id="haMqttPassHint">Leave empty to keep the saved one</span></label><input id="haMqttPass" type="password" maxlength="64" autocomplete="new-password" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <h3 class="away-v11 hidden" style="margin:16px 0 4px;font-size:15px">Away from home</h3>
+    <p class="sub away-v11 hidden" style="margin-bottom:6px">With your phone's hotspot as a second WiFi, the hub can send alerts to the Automate app (LlamaLab cloud message) when Home Assistant can't be reached. In Automate, a flow with a "Cloud message receive" block gets the alert as its Payload.</p>
+    <div class="row away-v11 hidden"><label class="row-label" for="haHotSsid"><strong>Hotspot name</strong><span>Your phone's hotspot, tried when home WiFi isn't in range</span></label><input id="haHotSsid" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row away-v11 hidden"><label class="row-label" for="haHotPass"><strong>Hotspot password</strong><span id="haHotPassHint">Leave empty to keep the saved one</span></label><input id="haHotPass" type="password" maxlength="64" autocomplete="new-password" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row away-v11 hidden">
+      <div class="row-label"><strong>Send alerts to Automate</strong><span id="haAmState">Problems, low battery and disconnects</span></div>
+      <select id="haAmMode" aria-label="Send alerts to Automate">
+        <option value="0">Off</option>
+        <option value="1">When Home Assistant isn't reachable</option>
+        <option value="2">Always</option>
+      </select>
+    </div>
+    <div class="row away-v11 hidden"><label class="row-label" for="haAmTo"><strong>Automate Google account</strong><span>The Google account the Automate app is signed in with</span></label><input id="haAmTo" type="email" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row away-v11 hidden"><label class="row-label" for="haAmSecret"><strong>Automate secret</strong><span id="haAmSecretHint">From llamalab.com/automate/cloud ("Generate"). Leave empty to keep the saved one</span></label><input id="haAmSecret" type="password" maxlength="128" autocomplete="off" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <div class="row away-v11 hidden"><label class="row-label" for="haAmDevice"><strong>Phone (optional)</strong><span>Brand of the phone to send to, exactly as Automate shows it. Empty = every phone on that account</span></label><input id="haAmDevice" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <p class="sub" style="margin-top:8px">Passwords are stored on the hub and never shown again. Anyone nearby with this page could change them, like any other setting here.</p>
     <div class="save-bar">
       <span id="haNote" class="note"></span>
@@ -1206,7 +1221,8 @@
 
   function showEventsError(err) { showMessage("Couldn't read the events: " + err.message, "bad"); }
   // ---- Home Assistant link (firmware v10) ----
-  const HA_FIELDS = { ssid: 1, wifiPass: 2, broker: 3, user: 4, mqttPass: 5, enable: 6 };
+  const HA_FIELDS = { ssid: 1, wifiPass: 2, broker: 3, user: 4, mqttPass: 5, enable: 6,
+    hotSsid: 7, hotPass: 8, amTo: 9, amSecret: 10, amDevice: 11, amMode: 12 };  // 7-12: firmware v11
   let haInfo = null;
 
   function parseKv(text) {
@@ -1224,9 +1240,22 @@
     $("haUser").value = info.user || "";
     $("haWifiPassHint").textContent = info.wifi_pass_set === "1" ? "Saved. Leave empty to keep it" : "Not set";
     $("haMqttPassHint").textContent = info.mqtt_pass_set === "1" ? "Saved. Leave empty to keep it" : "Not set";
+    const away = "am_mode" in info;
+    document.querySelectorAll(".away-v11").forEach((el) => el.classList.toggle("hidden", !away));
+    if (away) {
+      $("haHotSsid").value = info.hotspot || "";
+      $("haHotPassHint").textContent = info.hotspot_pass_set === "1" ? "Saved. Leave empty to keep it" : "Not set";
+      $("haAmMode").value = info.am_mode || "0";
+      $("haAmTo").value = info.am_to || "";
+      $("haAmDevice").value = info.am_device || "";
+      $("haAmSecretHint").textContent = info.am_secret_set === "1"
+        ? "Saved. Leave empty to keep it" : "From llamalab.com/automate/cloud (\u201cGenerate\u201d)";
+      $("haAmState").textContent = "Problems, low battery and disconnects" + (info.am_last ? " · last: " + info.am_last : "");
+    }
     $("haState").textContent = !on ? "Off"
-      : "WiFi " + (info.wifi === "connected" ? "connected" + (info.ip ? " (" + info.ip + ")" : "") : "connecting…") +
-        " · MQTT " + (info.mqtt === "connected" ? "connected" : "connecting…");
+      : (info.net === "hotspot" ? "Hotspot " : "WiFi ") +
+        (info.wifi === "connected" ? "connected" + (info.ip ? " (" + info.ip + ")" : "") : "connecting…") +
+        (info.mqtt === "off" ? "" : " · MQTT " + (info.mqtt === "connected" ? "connected" : "connecting…"));
   }
 
   async function readHa() {
@@ -1239,8 +1268,16 @@
     const enc = new TextEncoder();
     const send = (field, value) => gatt(() => chars.ha.writeValueWithResponse(new Uint8Array([field, ...enc.encode(value)])));
     const broker = $("haBroker").value.trim();
-    if ($("haEnabled").checked && (!$("haSsid").value.trim() || !/^mqtt:\/\/[^\s]+$/.test(broker))) {
-      $("haNote").textContent = "Fill in the WiFi name and a broker like mqtt://192.168.1.10:1883.";
+    const away = haInfo && "am_mode" in haInfo;
+    const amOn = away && $("haAmMode").value !== "0";
+    const problem = !$("haEnabled").checked ? ""
+      : !$("haSsid").value.trim() && !(away && $("haHotSsid").value.trim()) ? "Fill in the WiFi name (or a hotspot)."
+      : broker && !/^mqtt:\/\/[^\s]+$/.test(broker) ? "The broker should look like mqtt://192.168.1.10:1883."
+      : !broker && !amOn ? "Fill in the MQTT broker, or turn on Send alerts to Automate."
+      : amOn && (!/^[^\s@]+@[^\s@]+$/.test($("haAmTo").value.trim()) || (!$("haAmSecret").value && haInfo.am_secret_set !== "1"))
+        ? "For Automate, fill in the Google account and the secret." : "";
+    if (problem) {
+      $("haNote").textContent = problem;
       $("haNote").className = "note bad";
       return;
     }
@@ -1253,10 +1290,20 @@
       await send(HA_FIELDS.broker, broker);
       await send(HA_FIELDS.user, $("haUser").value.trim());
       if ($("haMqttPass").value) await send(HA_FIELDS.mqttPass, $("haMqttPass").value);
+      if (away) {
+        await send(HA_FIELDS.hotSsid, $("haHotSsid").value.trim());
+        if ($("haHotPass").value) await send(HA_FIELDS.hotPass, $("haHotPass").value);
+        await send(HA_FIELDS.amTo, $("haAmTo").value.trim());
+        if ($("haAmSecret").value) await send(HA_FIELDS.amSecret, $("haAmSecret").value.trim());
+        await send(HA_FIELDS.amDevice, $("haAmDevice").value.trim());
+        await send(HA_FIELDS.amMode, $("haAmMode").value);
+      }
       await send(HA_FIELDS.enable, $("haEnabled").checked ? "1" : "0");
       const st = renderStatus(await gatt(() => chars.status.readValue()));
       $("haWifiPass").value = "";
       $("haMqttPass").value = "";
+      $("haHotPass").value = "";
+      $("haAmSecret").value = "";
       if (st && st.result === 3) {
         $("haNote").textContent = "The hub rejected that. Use plain letters, and a broker starting with mqtt://.";
         $("haNote").className = "note bad";
@@ -1268,15 +1315,16 @@
       for (let i = 0; i < 15; i++) {
         await new Promise((r) => setTimeout(r, 3000));
         await readHa();
-        if (!$("haEnabled").checked || (haInfo && haInfo.mqtt === "connected")) break;
+        if (!$("haEnabled").checked || (haInfo && (haInfo.mqtt === "connected" || (haInfo.mqtt === "off" && haInfo.wifi === "connected")))) break;
       }
-      if ($("haEnabled").checked && haInfo && haInfo.mqtt !== "connected") {
+      if ($("haEnabled").checked && haInfo && haInfo.mqtt !== "connected" && !(haInfo.mqtt === "off" && haInfo.wifi === "connected")) {
         $("haNote").textContent = haInfo.wifi !== "connected"
           ? "Still joining WiFi. Check the WiFi name and password (2.4 GHz)."
           : "WiFi is on, but the broker doesn't answer. Check the broker address, user and password.";
         $("haNote").className = "note bad";
       } else if ($("haEnabled").checked) {
-        $("haNote").textContent = "Connected. Look for \u201cGO Plus Hub\u201d in Home Assistant.";
+        $("haNote").textContent = haInfo && haInfo.mqtt === "connected"
+          ? "Connected. Look for \u201cGO Plus Hub\u201d in Home Assistant." : "Connected to WiFi.";
         $("haNote").className = "note good";
       }
     } catch (err) {
