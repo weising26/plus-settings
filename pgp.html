@@ -124,6 +124,9 @@
   .msg.bad { border-color: var(--danger); color: var(--danger); }
   .msg.warn { border-color: var(--warn); }
   .hidden { display: none !important; }
+  .buzz-pick { display: flex; gap: 8px; align-items: center; flex: none; }
+  .buzz-pick select { max-width: 150px; }
+  .buzz-pick button { min-width: 0; padding-left: 12px; padding-right: 12px; }
   input.name {
     font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line);
     border-radius: 10px; padding: 8px 10px; min-height: 44px; width: 150px; flex: none;
@@ -269,7 +272,7 @@
     <div class="row first alert-setting">
       <div class="row-label">
         <strong>Buzz on problems</strong>
-        <span>Pokémon storage full: the strongest buzz. Out of Poké Balls: a long buzz. Item bag full: two short taps.</span>
+        <span>Pokémon storage full, out of Poké Balls and item bag full. Newer hubs let you pick each buzz below.</span>
       </div>
       <label class="switch"><input id="vibrate" type="checkbox" aria-label="Buzz on problems"><span class="track"></span></label>
     </div>
@@ -311,7 +314,7 @@
     <div class="row alert-setting buzz-v6">
       <div class="row-label">
         <strong>Screen stays on</strong>
-        <span>Then it sleeps until a new alert, a BOOT press or a Plus+ is moved. Stays on while an alert is open.</span>
+        <span>Then it sleeps until a new alert, a BOOT press or a Plus+ is picked up. A new alert keeps it on for at least 2 minutes.</span>
       </div>
       <select id="screenTimeout" aria-label="Screen stays on">
         <option value="255">Always on</option>
@@ -321,6 +324,19 @@
         <option value="12">2 min</option>
         <option value="30">5 min</option>
       </select>
+    </div>
+
+    <div class="row alert-setting motion-v12 hidden">
+      <div class="row-label">
+        <strong>Moving a Plus+ wakes the screen</strong>
+        <span>Only when it was still for 2 minutes and is picked up. Carrying it while you walk (in a bag) doesn't wake the screen.</span>
+      </div>
+      <label class="switch"><input id="motionWake" type="checkbox" aria-label="Moving a Plus+ wakes the screen"><span class="track"></span></label>
+    </div>
+
+    <div id="buzzRows" class="buzz-v13 hidden">
+      <h3>Buzz for each alert</h3>
+      <p class="sub">Pick a pattern and tap Try to feel it on the hub. The switches above still turn problem, catch and disconnect buzzing on or off.</p>
     </div>
 
     <h3>Needs a restart</h3>
@@ -384,6 +400,10 @@
     <div class="row"><label class="row-label" for="haMqttPass"><strong>MQTT password</strong><span id="haMqttPassHint">Leave empty to keep the saved one</span></label><input id="haMqttPass" type="password" maxlength="64" autocomplete="new-password" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <h3 class="away-v11 hidden" style="margin:16px 0 4px;font-size:15px">Away from home</h3>
     <p class="sub away-v11 hidden" style="margin-bottom:6px">With your phone's hotspot as a second WiFi, the hub can send alerts to the Automate app (LlamaLab cloud message) when Home Assistant can't be reached. In Automate, a flow with a "Cloud message receive" block gets the alert as its Payload.</p>
+    <div class="row away-v12 hidden">
+      <div class="row-label"><strong>Use phone hotspot</strong><span>Turn off when you don't use a hotspot: the hub then only looks for home WiFi (and only every few minutes when away)</span></div>
+      <label class="switch"><input id="haHotOn" type="checkbox" aria-label="Use phone hotspot"><span class="track"></span></label>
+    </div>
     <div class="row away-v11 hidden"><label class="row-label" for="haHotSsid"><strong>Hotspot name</strong><span>Your phone's hotspot, tried when home WiFi isn't in range</span></label><input id="haHotSsid" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <div class="row away-v11 hidden"><label class="row-label" for="haHotPass"><strong>Hotspot password</strong><span id="haHotPassHint">Leave empty to keep the saved one</span></label><input id="haHotPass" type="password" maxlength="64" autocomplete="new-password" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <div class="row away-v11 hidden">
@@ -397,6 +417,7 @@
     <div class="row away-v11 hidden"><label class="row-label" for="haAmTo"><strong>Automate Google account</strong><span>The Google account the Automate app is signed in with</span></label><input id="haAmTo" type="email" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <div class="row away-v11 hidden"><label class="row-label" for="haAmSecret"><strong>Automate secret</strong><span id="haAmSecretHint">From llamalab.com/automate/cloud ("Generate"). Leave empty to keep the saved one</span></label><input id="haAmSecret" type="password" maxlength="128" autocomplete="off" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
     <div class="row away-v11 hidden"><label class="row-label" for="haAmDevice"><strong>Phone (optional)</strong><span>Brand of the phone to send to, exactly as Automate shows it. Empty = every phone on that account</span></label><input id="haAmDevice" type="text" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:100%;max-width:220px;min-height:40px;font:inherit;padding:6px 9px;border-radius:10px;border:1.5px solid var(--line,#ccc);background:transparent;color:inherit"></div>
+    <p class="sub away-v12 hidden" style="margin-top:8px"><strong>No internet needed:</strong> Automate can also get alerts over Bluetooth while your phone is near the hub. Pair the hub (Pokemon PBP) in Android Bluetooth first. In Automate: <em>Failure catch</em>, then <em>Bluetooth GATT read</em> with the hub's address, service <code>5c3a0001-7e2d-4b8f-a1c9-3f6e8d2b4a10</code>, characteristic <code>5c3a000b-7e2d-4b8f-a1c9-3f6e8d2b4a10</code> (type them as 𝑓x expressions in quotes), value format <em>UTF-8 string</em>, proceed <em>Immediately</em>. Show a notification when the value changed and doesn't contain "cleared", wait 30 seconds and loop back. Send failures to a 60-second delay and loop back too.</p>
     <p class="sub" style="margin-top:8px">Passwords are stored on the hub and never shown again. Anyone nearby with this page could change them, like any other setting here.</p>
     <div class="save-bar">
       <span id="haNote" class="note"></span>
@@ -485,6 +506,20 @@
   const FLAGS = { autoCatch: 0x01, autoSpin: 0x02, powerbankPing: 0x04, ledInteractions: 0x08, useButton: 0x10, useLed: 0x20, verbose: 0x40 };
   const TOGGLES = Object.keys(FLAGS);
   const CMD_RESTART = 0x01, CMD_ADVERTISE = 0x02, CMD_ACK = 0x03, CMD_TEST = 0x04, CMD_RESET_STATS = 0x05;
+  const CMD_TRY_BUZZ = 0x06; // v13: [0x01, 0x06, pattern] buzzes once
+  // buzz patterns, numbered as on the hub (alerts.c PATTERNS)
+  const BUZZ_PATTERN_NAMES = ["Off", "Short buzz", "Medium buzz (1.5 s)", "Long buzz (2.5 s)", "Two short taps",
+    "Three quick taps", "Heartbeat", "Short-long code", "Long-short-long", "Four taps"];
+  // alerts in the order of settings bytes 8..14
+  const BUZZ_KINDS = [
+    { name: "Pokémon storage full", hint: "Repeats in bursts until fixed." },
+    { name: "Out of Poké Balls", hint: "Repeats in bursts until fixed." },
+    { name: "Item bag full", hint: "Once." },
+    { name: "Plus+ battery low", hint: "Once." },
+    { name: "Pokémon caught", hint: "Each catch." },
+    { name: "Disconnected", hint: "An account drops out of the game." },
+    { name: "Connected", hint: "A phone or Plus+ joins the game." },
+  ];
   const STATS_DAYS = 7;
   const RESULTS = {
     1: ["Saved on the device.", "good"],
@@ -518,7 +553,9 @@
   let hasBuzzV5 = false;      // firmware has the disconnect buzz (settings v5)
   let hasScreenV6 = false;    // firmware has the screen timeout (settings v6)
   let hasCatchV7 = false;     // firmware has "only new Pokemon" (settings v7, byte 1 bit 7)
-  let hasCatchV8 = false;     // firmware has "skip new Pokemon" (settings v8, byte 7 bit 0)
+  let hasCatchV8 = false;
+  let hasV13 = false;         // firmware has a buzz pattern per alert (settings v13, bytes 8..14)
+  let hasV12 = false;         // firmware has the movement switch (settings v12, byte 7 bit 1)     // firmware has "skip new Pokemon" (settings v8, byte 7 bit 0)
 
   // Web Bluetooth allows one GATT operation at a time, so every read and write
   // goes through this queue.
@@ -589,11 +626,18 @@
     TOGGLES.forEach((k) => { s[k] = !!(flags & FLAGS[k]); });
     s.catchNewOnly = !!(flags & 0x80);
     s.skipNew = view.byteLength >= 8 && !!(view.getUint8(7) & 0x01);
+    s.motionWake = !(view.byteLength >= 8 && (view.getUint8(7) & 0x02));
+    s.buzz = null;
+    if (view.byteLength >= 8 + BUZZ_KINDS.length) {
+      s.buzz = BUZZ_KINDS.map((_, i) => view.getUint8(8 + i));
+    }
     return s;
   }
 
   function encodeSettings(s) {
-    const buf = new Uint8Array(8);
+    const withBuzz = hasV13 && Array.isArray(s.buzz);
+    const buf = new Uint8Array(withBuzz ? 8 + BUZZ_KINDS.length : 8);
+    if (withBuzz) s.buzz.forEach((v, i) => { buf[8 + i] = v; });
     buf[0] = deviceSettings && deviceSettings.format === 2 ? 2 : 1;
     buf[1] = TOGGLES.reduce((f, k) => f | (s[k] ? FLAGS[k] : 0), 0) | (hasCatchV7 && s.catchNewOnly ? 0x80 : 0);
     buf[2] = s.target;
@@ -601,7 +645,7 @@
     buf[4] = (s.vibrate ? 0x01 : 0) | (hasBuzzV4 && s.catchBuzz ? 0x02 : 0) | (hasBuzzV4 && s.nonstop ? 0x04 : 0) | (hasBuzzV5 && s.discBuzz ? 0x08 : 0);
     buf[5] = s.repeat;
     buf[6] = hasScreenV6 ? s.screen : 0;
-    buf[7] = hasCatchV8 && s.skipNew ? 0x01 : 0x00;
+    buf[7] = (hasCatchV8 && s.skipNew ? 0x01 : 0x00) | (hasV12 && !s.motionWake ? 0x02 : 0x00);
     return buf;
   }
 
@@ -617,6 +661,8 @@
     TOGGLES.forEach((k) => { s[k] = ui[k].checked; });
     s.catchNewOnly = hasCatchV7 && ui.catchNewOnly.checked;
     s.skipNew = false;
+    s.motionWake = hasV12 ? $("motionWake").checked : true;
+    s.buzz = hasV13 ? BUZZ_KINDS.map((_, i) => parseInt($("buzz" + i).value, 10) || 0) : null;
     if (hasCatchV8) {
       // two switches: new / registered
       const cn = $("catchNew").checked, cr = $("catchReg").checked;
@@ -635,6 +681,8 @@
       (!hasScreenV6 || a.screen === b.screen) &&
       (!hasCatchV7 || a.catchNewOnly === b.catchNewOnly) &&
       (!hasCatchV8 || a.skipNew === b.skipNew) &&
+      (!hasV12 || a.motionWake === b.motionWake) &&
+      (!hasV13 || (Array.isArray(a.buzz) && Array.isArray(b.buzz) && a.buzz.join() === b.buzz.join())) &&
       TOGGLES.every((k) => a[k] === b[k]);
   }
 
@@ -846,6 +894,8 @@
     $("catchNewOnly").checked = !!s.catchNewOnly;
     $("catchNew").checked = s.autoCatch && !s.skipNew;
     $("catchReg").checked = s.autoCatch && !s.catchNewOnly;
+    $("motionWake").checked = s.motionWake !== false;
+    if (hasV13 && Array.isArray(s.buzz)) s.buzz.forEach((v, i) => { $("buzz" + i).value = String(v); });
     ui.vibrate.checked = s.vibrate;
     ui.catchBuzz.checked = s.catchBuzz;
     ui.discBuzz.checked = s.discBuzz;
@@ -1024,6 +1074,10 @@
       hasScreenV6 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 6;
       hasCatchV7 = !!fw && parseInt(fw[1], 10) >= 7;
       hasCatchV8 = !!fw && parseInt(fw[1], 10) >= 8;
+      hasV12 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 12;
+      hasV13 = hasAlerts && !!fw && parseInt(fw[1], 10) >= 13;
+      document.querySelectorAll(".buzz-v13").forEach((el) => el.classList.toggle("hidden", !hasV13));
+      document.querySelectorAll(".motion-v12").forEach((el) => el.classList.toggle("hidden", !hasV12));
       document.querySelectorAll(".catch-v7").forEach((el) => el.classList.toggle("hidden", !hasCatchV7 || hasCatchV8));
       document.querySelectorAll(".catch-v8").forEach((el) => el.classList.toggle("hidden", !hasCatchV8));
       ui.autoCatch.closest(".row").classList.toggle("hidden", hasCatchV8);
@@ -1090,8 +1144,56 @@
     }
   }
 
-  async function sendCommand(cmd) {
-    await gatt(() => chars.command.writeValueWithResponse(new Uint8Array([0x01, cmd])));
+  async function sendCommand(cmd, extra) {
+    const bytes = extra === undefined ? [0x01, cmd] : [0x01, cmd, extra];
+    await gatt(() => chars.command.writeValueWithResponse(new Uint8Array(bytes)));
+  }
+
+  // ---- buzz pattern per alert (settings v13) ----
+  // same order as the hub: bytes 8..14 of the settings value
+  function buildBuzzRows() {
+    const box = $("buzzRows");
+    BUZZ_KINDS.forEach((kind, i) => {
+      const row = document.createElement("div");
+      row.className = "row alert-setting";
+      const label = document.createElement("div");
+      label.className = "row-label";
+      label.innerHTML = "<strong></strong><span></span>";
+      label.querySelector("strong").textContent = kind.name;
+      label.querySelector("span").textContent = kind.hint;
+      const pick = document.createElement("div");
+      pick.className = "buzz-pick";
+      const select = document.createElement("select");
+      select.id = "buzz" + i;
+      select.setAttribute("aria-label", "Buzz for " + kind.name);
+      BUZZ_PATTERN_NAMES.forEach((name, p) => {
+        const opt = document.createElement("option");
+        opt.value = String(p);
+        opt.textContent = name;
+        select.appendChild(opt);
+      });
+      select.addEventListener("change", refreshDirty);
+      const tryBtn = document.createElement("button");
+      tryBtn.className = "secondary";
+      tryBtn.textContent = "Try";
+      tryBtn.setAttribute("aria-label", "Try the buzz for " + kind.name);
+      tryBtn.addEventListener("click", () => tryBuzz(parseInt(select.value, 10) || 0));
+      pick.appendChild(select);
+      pick.appendChild(tryBtn);
+      row.appendChild(label);
+      row.appendChild(pick);
+      box.appendChild(row);
+    });
+  }
+
+  async function tryBuzz(pattern) {
+    if (!chars.command || !hasV13) return;
+    if (!pattern) { setNote("Off: no buzz for this alert.", ""); return; }
+    try {
+      await sendCommand(CMD_TRY_BUZZ, pattern);
+    } catch (err) {
+      setNote("Try failed: " + err.message, "bad");
+    }
   }
 
   async function restart() {
@@ -1222,7 +1324,7 @@
   function showEventsError(err) { showMessage("Couldn't read the events: " + err.message, "bad"); }
   // ---- Home Assistant link (firmware v10) ----
   const HA_FIELDS = { ssid: 1, wifiPass: 2, broker: 3, user: 4, mqttPass: 5, enable: 6,
-    hotSsid: 7, hotPass: 8, amTo: 9, amSecret: 10, amDevice: 11, amMode: 12 };  // 7-12: firmware v11
+    hotSsid: 7, hotPass: 8, amTo: 9, amSecret: 10, amDevice: 11, amMode: 12, hotOn: 13 };  // 7-12: v11, 13: v12
   let haInfo = null;
 
   function parseKv(text) {
@@ -1244,6 +1346,9 @@
     document.querySelectorAll(".away-v11").forEach((el) => el.classList.toggle("hidden", !away));
     if (away) {
       $("haHotSsid").value = info.hotspot || "";
+      const hotSwitch = "hotspot_on" in info;
+      document.querySelectorAll(".away-v12").forEach((el) => el.classList.toggle("hidden", !hotSwitch));
+      $("haHotOn").checked = info.hotspot_on !== "0";
       $("haHotPassHint").textContent = info.hotspot_pass_set === "1" ? "Saved. Leave empty to keep it" : "Not set";
       $("haAmMode").value = info.am_mode || "0";
       $("haAmTo").value = info.am_to || "";
@@ -1292,6 +1397,7 @@
       if ($("haMqttPass").value) await send(HA_FIELDS.mqttPass, $("haMqttPass").value);
       if (away) {
         await send(HA_FIELDS.hotSsid, $("haHotSsid").value.trim());
+        if ("hotspot_on" in haInfo) await send(HA_FIELDS.hotOn, $("haHotOn").checked ? "1" : "0");
         if ($("haHotPass").value) await send(HA_FIELDS.hotPass, $("haHotPass").value);
         await send(HA_FIELDS.amTo, $("haAmTo").value.trim());
         if ($("haAmSecret").value) await send(HA_FIELDS.amSecret, $("haAmSecret").value.trim());
@@ -1354,8 +1460,10 @@
   ui.catchNewOnly.addEventListener("change", refreshDirty);
   $("catchNew").addEventListener("change", refreshDirty);
   $("catchReg").addEventListener("change", refreshDirty);
+  $("motionWake").addEventListener("change", refreshDirty);
   window.addEventListener("pagehide", disconnect);
 
+  buildBuzzRows();
   checkSupport();
 })();
 </script>
