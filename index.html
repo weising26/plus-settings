@@ -206,6 +206,15 @@
       <label class="switch"><input id="sleepData" type="checkbox" aria-label="Pokémon Sleep data"><span class="track"></span></label>
     </div>
 
+    <div class="row v5only hidden">
+      <div class="row-label">
+        <strong>Sleep reward after</strong>
+        <span>One sleep session a day, for the night before this time. It's made when Pokémon GO first connects after it, so connect after this time for the reward.</span>
+        <span>Off: the old rule (a session 18 hours after the last one, at whatever time Pokémon GO connects).</span>
+      </div>
+      <select id="sleepReward" aria-label="Sleep reward after"></select>
+    </div>
+
     <div class="row">
       <div class="row-label">
         <strong>Light sleep after</strong>
@@ -321,6 +330,7 @@
     settingsCard: $("settingsCard"), statusCard: $("statusCard"), dangerCard: $("dangerCard"),
     catchNew: $("catchNew"), catchReg: $("catchReg"), catchRegLabel: $("catchRegLabel"), catchRegHint: $("catchRegHint"),
     pressDelay: $("pressDelay"), randomLabel: $("randomLabel"), randomHint: $("randomHint"), autoSpin: $("autoSpin"), sleepData: $("sleepData"), lightSleep: $("lightSleep"),
+    sleepReward: $("sleepReward"),
     boardName: $("boardName"), randomDelay: $("randomDelay"), alertLink: $("alertLink"), motionWake: $("motionWake"),
     saveBtn: $("saveBtn"), saveNote: $("saveNote"), resetBtn: $("resetBtn"),
     stPaired: $("stPaired"), stStage: $("stStage"), stUptime: $("stUptime"), stBattery: $("stBattery"),
@@ -336,6 +346,7 @@
   let busy = false;
   let hasV2 = false;           // firmware with board name and the extra settings
   let hasV3 = false;           // firmware with "catch registered only" and the press delay
+  let hasV5 = false;           // firmware with the sleep reward time (settings bytes 5 and 6)
   let deviceName = "";         // board name last read from the device
 
   function showMessage(text, kind) {
@@ -383,7 +394,30 @@
       randomDelay: !!(flags & FLAG_RANDOM_DELAY),
       alertLink: !(flags & FLAG_LINK_OFF),
       motionWake: !(flags & FLAG_MOTION_OFF),
+      // settings=5: byte 5 = 0 off, else (value - 1) x 15 min after midnight; byte 6 = time zone x15 min, signed
+      sleepReward: view.byteLength >= 7 ? view.getUint8(5) : 0,
+      tzQuarters: view.byteLength >= 7 ? view.getInt8(6) : 0,
     };
+  }
+
+  // the phone's time zone, in 15-minute steps east of UTC (what the board needs to know when 05:00 is)
+  function phoneTzQuarters() {
+    return Math.round(-new Date().getTimezoneOffset() / 15);
+  }
+
+  function fillRewardOptions() {
+    if (ui.sleepReward.options.length) return;
+    const off = document.createElement("option");
+    off.value = "0";
+    off.textContent = "Off (18-hour rule)";
+    ui.sleepReward.appendChild(off);
+    for (let slot = 1; slot <= 96; slot++) {
+      const m = (slot - 1) * 15;
+      const opt = document.createElement("option");
+      opt.value = String(slot);
+      opt.textContent = String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+      ui.sleepReward.appendChild(opt);
+    }
   }
 
   function encodeSettings(s) {
@@ -401,6 +435,10 @@
     }
     buf[2] = s.lightSleepMinutes & 0xff;
     buf[3] = (s.lightSleepMinutes >> 8) & 0xff;
+    if (hasV5 && s.sleepReward) {
+      buf[5] = s.sleepReward;
+      buf[6] = s.tzQuarters & 0xff;
+    }
     return buf;
   }
 
@@ -416,6 +454,8 @@
       randomDelay: ui.randomDelay.checked,
       alertLink: ui.alertLink.checked,
       motionWake: ui.motionWake.checked,
+      sleepReward: hasV5 ? parseInt(ui.sleepReward.value, 10) || 0 : 0,
+      tzQuarters: hasV5 && parseInt(ui.sleepReward.value, 10) ? phoneTzQuarters() : 0,
     };
   }
 
@@ -440,12 +480,15 @@
     ui.sleepData.checked = s.sleepData;
     ensureOption(s.lightSleepMinutes);
     ui.lightSleep.value = String(s.lightSleepMinutes);
+    fillRewardOptions();
+    ui.sleepReward.value = String(s.sleepReward || 0);
   }
 
   function sameSettings(a, b) {
     return !!a && !!b && a.catchNew === b.catchNew && a.catchReg === b.catchReg &&
       (!hasV3 || a.pressDelay === b.pressDelay) && a.autoSpin === b.autoSpin &&
       a.sleepData === b.sleepData && a.lightSleepMinutes === b.lightSleepMinutes &&
+      (!hasV5 || (a.sleepReward === b.sleepReward && a.tzQuarters === b.tzQuarters)) &&
       (!hasV2 || (a.randomDelay === b.randomDelay && a.alertLink === b.alertLink && a.motionWake === b.motionWake));
   }
 
@@ -547,7 +590,9 @@
       const sv = /settings=(\d+)/.exec(infoText);
       hasV3 = hasV2 && !!sv && parseInt(sv[1], 10) >= 3;
       document.querySelectorAll(".v2only").forEach((el) => el.classList.toggle("hidden", !hasV2));
+      hasV5 = hasV3 && parseInt(sv[1], 10) >= 5;
       document.querySelectorAll(".v3only").forEach((el) => el.classList.toggle("hidden", !hasV3));
+      document.querySelectorAll(".v5only").forEach((el) => el.classList.toggle("hidden", !hasV5));
       ui.catchRegLabel.textContent = hasV2 ? "Catch registered Pokémon" : "Auto-catch Pokémon";
       ui.catchRegHint.textContent = hasV2 ? "Pokémon already in your Pokédex (blinking green light)." : "Press the button for you when a Pokémon appears.";
       ui.randomLabel.textContent = hasV3 ? "Random extra delay" : "Random delay before pressing";
@@ -708,7 +753,7 @@
   ui.eventsOlderBtn.addEventListener("click", () => { eventsSkip += EVENTS_PAGE; readEvents().catch(showEventsError); });
   ui.eventsNewerBtn.addEventListener("click", () => { eventsSkip = Math.max(0, eventsSkip - EVENTS_PAGE); readEvents().catch(showEventsError); });
 
-  [ui.catchNew, ui.catchReg, ui.autoSpin, ui.sleepData, ui.lightSleep, ui.randomDelay, ui.alertLink, ui.motionWake]
+  [ui.catchNew, ui.catchReg, ui.autoSpin, ui.sleepData, ui.lightSleep, ui.sleepReward, ui.randomDelay, ui.alertLink, ui.motionWake]
     .forEach((el) => el.addEventListener("change", refreshDirty));
   ui.pressDelay.addEventListener("input", refreshDirty);
   ui.boardName.addEventListener("input", refreshDirty);
