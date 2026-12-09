@@ -96,12 +96,14 @@
   .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
   .words { list-style: none; margin: 12px 0 0; padding: 0; }
   .words li {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0;
     padding: 6px 0; border-top: 1px solid var(--line);
   }
   .words li:first-child { border-top: 0; }
   .words button { min-height: 36px; padding: 6px 12px; }
-  .words .len { color: var(--muted); font-size: 13px; margin-left: auto; }
+  .words .len { color: var(--muted); font-size: 13px; margin-left: auto; flex: none; }
+  .words .txt { min-width: 0; overflow-wrap: anywhere; }
+  .words button { flex: none; }
   ol.how { margin: 0; padding-left: 20px; }
   ol.how li { margin: 4px 0; }
   .hidden { display: none !important; }
@@ -111,7 +113,7 @@
 <main>
   <header>
     <h1>Spelling test</h1>
-    <p class="sub">Type this week's words. The phone makes the voice, then sends the words and their sounds to the FoloToy Passport over Bluetooth.</p>
+    <p class="sub">Type this week's words or sentences. The phone makes the voice, then sends the words and their sounds to the FoloToy Passport over Bluetooth.</p>
   </header>
 
   <section id="noBluetooth" class="card hidden">
@@ -122,8 +124,8 @@
     <h2>Words</h2>
     <label class="field" for="title">List name (shown on the Passport)</label>
     <input id="title" type="text" maxlength="31" placeholder="Week 12" autocomplete="off">
-    <label class="field gap" for="words">One word per line</label>
-    <textarea id="words" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="because&#10;beautiful&#10;friend"></textarea>
+    <label class="field gap" for="words">One word or sentence per line</label>
+    <textarea id="words" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="because&#10;beautiful&#10;The cat sat on the mat."></textarea>
     <p id="count" class="count"></p>
   </section>
 
@@ -166,8 +168,8 @@
   <section class="card">
     <h2>On the Passport</h2>
     <ol class="how">
-      <li><strong>OK</strong> says the word again.</li>
-      <li><strong>▼</strong> next word, <strong>▲</strong> previous word (each is said straight away).</li>
+      <li><strong>OK</strong> says the word or sentence again.</li>
+      <li><strong>▼</strong> next, <strong>▲</strong> previous (each is said straight away).</li>
       <li><strong>Double-press OK</strong> shows the spelling, to check. Double-press again hides it.</li>
       <li>Hold <strong>OK</strong> to go to the other pages.</li>
     </ol>
@@ -185,9 +187,11 @@ const RX_ERROR = ["", "the list is too big", "the Passport could not write its m
   "the Passport was not ready"];
 const RATE = 16000;
 const MAX_WORDS = 60;
-const TEXT_MAX = 35;
+const TEXT_MAX = 99;           // a word or a whole sentence
 const TITLE_MAX = 31;
-const HEADER = 64, ENTRY = 48;
+const HEADER = 64, ENTRY = 112;
+const VERSION = 2;
+const CAPACITY = 0x3b0000;      // the Passport's spell partition (partitions.csv)
 const CHUNK = 496;            // data bytes per write (+4 for the offset)
 
 // ---- the voice: Piper running in the browser ----
@@ -218,12 +222,12 @@ function readList() {
   const words = $("words").value.split("\n").map(clean).filter(w => w.length > 0);
   const title = clean($("title").value);
   let problem = "";
-  if (!words.length) problem = "Type at least one word.";
-  else if (words.length > MAX_WORDS) problem = `At most ${MAX_WORDS} words (this list has ${words.length}).`;
+  if (!words.length) problem = "Type at least one word or sentence.";
+  else if (words.length > MAX_WORDS) problem = `At most ${MAX_WORDS} lines (this list has ${words.length}).`;
   else if (title.length > TITLE_MAX || !printable(title)) problem = "The list name has letters the Passport can't show.";
   else {
     const bad = words.find(w => w.length > TEXT_MAX || !printable(w));
-    if (bad) problem = bad.length > TEXT_MAX ? `“${bad}” is too long (${TEXT_MAX} letters at most).`
+    if (bad) problem = bad.length > TEXT_MAX ? `“${bad.slice(0, 30)}…” is too long (${TEXT_MAX} characters at most, spaces included).`
                                              : `“${bad}” has letters the Passport can't show.`;
   }
   return { title, words, problem };
@@ -235,7 +239,7 @@ const listKey = l => JSON.stringify([l.title, l.words, $("voice").value, $("spee
 function refresh() {
   const l = readList();
   const c = $("count");
-  c.textContent = l.problem || `${l.words.length} word${l.words.length === 1 ? "" : "s"}`;
+  c.textContent = l.problem || `${l.words.length} line${l.words.length === 1 ? "" : "s"}`;
   c.classList.toggle("bad", !!l.problem);
   $("makeBtn").disabled = !!l.problem || busy;
   const fresh = made && made.key === listKey(l);
@@ -373,38 +377,18 @@ async function prepare(pcm, rate) {
   return s16;
 }
 
-// ---------- IMA ADPCM, as main/spell_fmt.c decodes it ----------
-const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
-  73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
-  598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
-  3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
-  15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
-const INDEX_ADJ = [-1, -1, -1, -1, 2, 4, 6, 8];
-
-function imaStep(st, nib) {
-  const step = STEP[st.index];
-  let diff = step >> 3;
-  if (nib & 4) diff += step;
-  if (nib & 2) diff += step >> 1;
-  if (nib & 1) diff += step >> 2;
-  st.pred += (nib & 8) ? -diff : diff;
-  st.pred = Math.max(-32768, Math.min(32767, st.pred));
-  st.index = Math.max(0, Math.min(88, st.index + INDEX_ADJ[nib & 7]));
-  return st.pred;
-}
-
-function imaEncode(s16) {
-  const st = { pred: 0, index: 0 };
-  const out = new Uint8Array((s16.length + 1) >> 1);
+// ---------- G.711 mu-law, as main/spell_fmt.c decodes it ----------
+function ulawEncode(s16) {
+  const out = new Uint8Array(s16.length);
   for (let i = 0; i < s16.length; i++) {
-    const step = STEP[st.index];
-    let diff = s16[i] - st.pred, nib = 0;
-    if (diff < 0) { nib = 8; diff = -diff; }
-    if (diff >= step) { nib |= 4; diff -= step; }
-    if (diff >= step >> 1) { nib |= 2; diff -= step >> 1; }
-    if (diff >= step >> 2) nib |= 1;
-    imaStep(st, nib);
-    out[i >> 1] |= (i & 1) ? nib << 4 : nib;
+    let x = s16[i];
+    const sign = x < 0 ? 0x80 : 0;
+    if (sign) x = -x;
+    x = Math.min(x, 32635) + 0x84;
+    let exp = 7;
+    for (let mask = 0x4000; (x & mask) === 0 && exp > 0; mask >>= 1) exp--;
+    const mant = (x >> (exp + 3)) & 0x0f;
+    out[i] = ~(sign | (exp << 4) | mant) & 0xff;
   }
   return out;
 }
@@ -426,15 +410,15 @@ function crc32(bytes) {
 }
 
 function buildBlob(title, words, sounds) {
-  const adpcm = sounds.map(imaEncode);
+  const coded = sounds.map(ulawEncode);
   const tableEnd = HEADER + words.length * ENTRY;
-  const total = tableEnd + adpcm.reduce((n, a) => n + a.length, 0);
+  const total = tableEnd + coded.reduce((n, a) => n + a.length, 0);
   const blob = new Uint8Array(total);
   const dv = new DataView(blob.buffer);
   const ascii = s => Uint8Array.from(s, ch => ch.charCodeAt(0));
   blob.set(ascii("SPL1"), 0);
-  blob[4] = 1;                          // version
-  blob[5] = 1;                          // IMA ADPCM
+  blob[4] = VERSION;
+  blob[5] = 2;                          // mu-law, one byte a sample
   dv.setUint16(6, RATE, true);
   dv.setUint16(8, words.length, true);
   dv.setUint32(12, total, true);
@@ -444,11 +428,9 @@ function buildBlob(title, words, sounds) {
     const e = HEADER + i * ENTRY;
     dv.setUint32(e, off, true);
     dv.setUint32(e + 4, sounds[i].length, true);
-    dv.setInt16(e + 8, 0, true);        // ADPCM starts from silence
-    blob[e + 10] = 0;
     blob.set(ascii(w), e + 12);
-    blob.set(adpcm[i], off);
-    off += adpcm[i].length;
+    blob.set(coded[i], off);
+    off += coded[i].length;
   });
   dv.setUint32(16, crc32(blob.subarray(HEADER)), true);
   return blob;
@@ -478,6 +460,7 @@ function showPreview(words, sounds) {
   words.forEach((w, i) => {
     const li = document.createElement("li");
     const name = document.createElement("span");
+    name.className = "txt";
     name.textContent = w;
     const len = document.createElement("span");
     len.className = "len";
@@ -509,10 +492,12 @@ $("makeBtn").addEventListener("click", async () => {
       sounds.push(await prepare(pcm, rate));
     }
     const blob = buildBlob(l.title, l.words, sounds);
+    if (blob.length > CAPACITY)
+      throw new Error(`the list is ${(blob.length / 1048576).toFixed(1)} MB, more than the Passport holds (${(CAPACITY / 1048576).toFixed(1)} MB). Use fewer or shorter lines, or Normal speed.`);
     made = { key: listKey(l), blob, sounds };
     bar("makeBar", null);
     const secs = sounds.reduce((n, s) => n + s.length, 0) / RATE;
-    status("makeStatus", `Ready: ${l.words.length} words, ${secs.toFixed(0)} s of speech, ${Math.round(blob.length / 1024)} KB. Tap ▶ to check a word.`, "ok");
+    status("makeStatus", `Ready: ${l.words.length} lines, ${secs.toFixed(0)} s of speech, ${Math.round(blob.length / 1024)} KB. Tap ▶ to check one.`, "ok");
     showPreview(l.words, sounds);
   } catch (err) {
     console.error(err);
@@ -595,7 +580,7 @@ $("sendBtn").addEventListener("click", async () => {
     await ctrl.writeValueWithResponse(new Uint8Array([0x02]));
     await waitFor(ctrl, RX.DONE, 30000);
     bar("sendBar", null);
-    status("sendStatus", `Sent: ${made.sounds.length} words are on the Passport.`, "ok");
+    status("sendStatus", `Sent: ${made.sounds.length} lines are on the Passport.`, "ok");
   } catch (err) {
     console.error(err);
     bar("sendBar", null);
