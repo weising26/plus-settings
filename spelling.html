@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Passport Spelling</title>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --text: #1b1d22;
+    --muted: #5f6672;
+    --line: #e1e4e9;
+    --accent: #2f6fde;
+    --accent-text: #ffffff;
+    --ok: #1d8a4e;
+    --warn: #a65d00;
+    --danger: #c8322f;
+    --field: #ffffff;
+    --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317;
+      --card: #1b1e24;
+      --text: #eceef2;
+      --muted: #9aa2ae;
+      --line: #2c3039;
+      --accent: #5b8ff0;
+      --accent-text: #0d1117;
+      --ok: #47c07d;
+      --warn: #e0a24a;
+      --danger: #f07370;
+      --field: #15171c;
+      --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+  main { max-width: 520px; margin: 0 auto; }
+  header { margin: 8px 0 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+  p { margin: 0; }
+  a { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 14px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadow);
+  }
+  label.field { display: block; font-size: 14px; color: var(--muted); margin: 0 0 6px; }
+  input[type=text], textarea, select {
+    width: 100%;
+    font: inherit;
+    color: var(--text);
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  textarea { min-height: 220px; resize: vertical; line-height: 1.6; }
+  .gap { margin-top: 14px; }
+  .two { display: flex; gap: 10px; }
+  .two > * { flex: 1 1 0; min-width: 0; }
+  button {
+    font: inherit;
+    font-weight: 600;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    padding: 11px 16px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .primary { background: var(--accent); color: var(--accent-text); }
+  .secondary { background: transparent; color: var(--text); border-color: var(--line); }
+  .full { width: 100%; }
+  .count { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .count.bad { color: var(--danger); }
+  .status { font-size: 14px; margin-top: 10px; min-height: 1.45em; }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--danger); }
+  .status.busy { color: var(--warn); }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 10px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+  .words { list-style: none; margin: 12px 0 0; padding: 0; }
+  .words li {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 6px 0; border-top: 1px solid var(--line);
+  }
+  .words li:first-child { border-top: 0; }
+  .words button { min-height: 36px; padding: 6px 12px; }
+  .words .len { color: var(--muted); font-size: 13px; margin-left: auto; }
+  ol.how { margin: 0; padding-left: 20px; }
+  ol.how li { margin: 4px 0; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Spelling test</h1>
+    <p class="sub">Type this week's words. The phone makes the voice, then sends the words and their sounds to the FoloToy Passport over Bluetooth.</p>
+  </header>
+
+  <section id="noBluetooth" class="card hidden">
+    <p><strong>This browser can't use Bluetooth.</strong> Open this page in Chrome on Android.</p>
+  </section>
+
+  <section class="card">
+    <h2>Words</h2>
+    <label class="field" for="title">List name (shown on the Passport)</label>
+    <input id="title" type="text" maxlength="31" placeholder="Week 12" autocomplete="off">
+    <label class="field gap" for="words">One word per line</label>
+    <textarea id="words" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="because&#10;beautiful&#10;friend"></textarea>
+    <p id="count" class="count"></p>
+  </section>
+
+  <section class="card">
+    <h2>Voice</h2>
+    <div class="two">
+      <div>
+        <label class="field" for="voice">Voice</label>
+        <select id="voice">
+          <option value="en_US-hfc_female-medium">US English, woman</option>
+          <option value="en_US-lessac-medium">US English, woman 2</option>
+          <option value="en_US-ryan-medium">US English, man</option>
+          <option value="en_GB-jenny_dioco-medium">British English, woman</option>
+          <option value="en_GB-alan-medium">British English, man</option>
+        </select>
+      </div>
+      <div>
+        <label class="field" for="speed">Speed</label>
+        <select id="speed">
+          <option value="1">Normal</option>
+          <option value="1.25">Slower</option>
+          <option value="1.5">Slow</option>
+        </select>
+      </div>
+    </div>
+    <button id="makeBtn" class="primary full gap">Make the sounds</button>
+    <p id="makeStatus" class="status sub">The first time, the voice is downloaded (about 60 MB). It stays on this phone after that.</p>
+    <div id="makeBar" class="bar hidden"><div></div></div>
+    <ul id="preview" class="words"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Send to the Passport</h2>
+    <p class="sub">On the Passport, hold OK until the <strong>Spelling</strong> page shows. Then tap Send and pick “Passport”.</p>
+    <button id="sendBtn" class="primary full gap" disabled>Send to Passport</button>
+    <p id="sendStatus" class="status"></p>
+    <div id="sendBar" class="bar hidden"><div></div></div>
+  </section>
+
+  <section class="card">
+    <h2>On the Passport</h2>
+    <ol class="how">
+      <li><strong>OK</strong> says the word again.</li>
+      <li><strong>▼</strong> next word, <strong>▲</strong> previous word (each is said straight away).</li>
+      <li><strong>Double-press OK</strong> shows the spelling, to check. Double-press again hides it.</li>
+      <li>Hold <strong>OK</strong> to go to the other pages.</li>
+    </ol>
+  </section>
+</main>
+
+<script type="module">
+// ---- the Passport's spelling service (ai-passport main/spell_ble.h, spell_rx.h, spell_fmt.h) ----
+const SERVICE = "b7a40001-5d3c-4e8a-9f21-6c0e8d1a2b30";
+const CONTROL = "b7a40002-5d3c-4e8a-9f21-6c0e8d1a2b30";
+const DATA = "b7a40003-5d3c-4e8a-9f21-6c0e8d1a2b30";
+const RX = { IDLE: 0, ERASING: 1, RECEIVING: 2, CHECKING: 3, DONE: 4, FAILED: 5 };
+const RX_ERROR = ["", "the list is too big", "the Passport could not write its memory",
+  "the list arrived damaged", "pieces arrived out of order", "the Passport did not understand",
+  "the Passport was not ready"];
+const RATE = 16000;
+const MAX_WORDS = 60;
+const TEXT_MAX = 35;
+const TITLE_MAX = 31;
+const HEADER = 64, ENTRY = 48;
+const CHUNK = 496;            // data bytes per write (+4 for the offset)
+
+// ---- the voice: Piper running in the browser ----
+const PIPER_JS = "https://cdn.jsdelivr.net/npm/@diffusionstudio/vits-web@1.0.3/dist/piper-DeOu3H9E.js";
+const PHONEMIZE = "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize";
+const ORT_JS = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/+esm";
+const ORT_WASM = "https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/";
+const VOICES = "https://huggingface.co/diffusionstudio/piper-voices/resolve/main/";
+const CACHE = "passport-spelling-voices";
+
+const $ = id => document.getElementById(id);
+const store = {
+  get: (k, d) => localStorage.getItem("spelling." + k) ?? d,
+  set: (k, v) => localStorage.setItem("spelling." + k, v),
+};
+
+if (!navigator.bluetooth) $("noBluetooth").classList.remove("hidden");
+
+// ---------- word list ----------
+// The Passport's font has plain letters only: accents are dropped, other symbols refused.
+function clean(s) {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+}
+const printable = s => /^[\x20-\x7e]*$/.test(s);
+
+function readList() {
+  const words = $("words").value.split("\n").map(clean).filter(w => w.length > 0);
+  const title = clean($("title").value);
+  let problem = "";
+  if (!words.length) problem = "Type at least one word.";
+  else if (words.length > MAX_WORDS) problem = `At most ${MAX_WORDS} words (this list has ${words.length}).`;
+  else if (title.length > TITLE_MAX || !printable(title)) problem = "The list name has letters the Passport can't show.";
+  else {
+    const bad = words.find(w => w.length > TEXT_MAX || !printable(w));
+    if (bad) problem = bad.length > TEXT_MAX ? `“${bad}” is too long (${TEXT_MAX} letters at most).`
+                                             : `“${bad}” has letters the Passport can't show.`;
+  }
+  return { title, words, problem };
+}
+
+let made = null;        // { key, words, title, blob, sounds: [{ pcm16 }] }
+const listKey = l => JSON.stringify([l.title, l.words, $("voice").value, $("speed").value]);
+
+function refresh() {
+  const l = readList();
+  const c = $("count");
+  c.textContent = l.problem || `${l.words.length} word${l.words.length === 1 ? "" : "s"}`;
+  c.classList.toggle("bad", !!l.problem);
+  $("makeBtn").disabled = !!l.problem || busy;
+  const fresh = made && made.key === listKey(l);
+  $("sendBtn").disabled = !fresh || busy || !navigator.bluetooth;
+  if (made && !fresh && !busy) {
+    status("makeStatus", "The list changed: make the sounds again.", "busy");
+    $("preview").innerHTML = "";
+  }
+}
+
+for (const [id, key] of [["title", "title"], ["words", "words"], ["voice", "voice"], ["speed", "speed"]]) {
+  const el = $(id);
+  el.value = store.get(key, el.value);
+  if (id === "voice" && !el.value) el.selectedIndex = 0;
+  el.addEventListener("input", () => { store.set(key, el.value); refresh(); });
+}
+
+function status(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+function bar(id, frac) {
+  const el = $(id);
+  el.classList.toggle("hidden", frac == null);
+  if (frac != null) el.firstElementChild.style.width = Math.round(frac * 100) + "%";
+}
+
+// ---------- voice ----------
+let engine = null;     // { voice, ort, session, config, phonemizer }
+
+async function cachedFetch(url, onProgress) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(url);
+  if (hit) return hit;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`download failed (${res.status})`);
+  const total = +(res.headers.get("Content-Length") || 0);
+  const reader = res.body.getReader();
+  const parts = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.length;
+    if (onProgress) onProgress(got, total);
+  }
+  const blob = new Blob(parts);
+  await cache.put(url, new Response(blob, { headers: { "Content-Type": res.headers.get("Content-Type") || "" } }));
+  return new Response(blob);
+}
+
+function voicePath(id) {
+  // en_GB-jenny_dioco-medium -> en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium.onnx
+  const [locale, name, quality] = id.split("-");
+  return `${VOICES}${locale.split("_")[0]}/${locale}/${name}/${quality}/${id}.onnx`;
+}
+
+async function loadEngine(voice) {
+  if (engine && engine.voice === voice) return engine;
+  status("makeStatus", "Loading the voice…", "busy");
+  const [piper, ort] = await Promise.all([import(PIPER_JS), import(ORT_JS)]);
+  ort.env.wasm.wasmPaths = ORT_WASM;
+  ort.env.wasm.numThreads = 1;
+  const url = voicePath(voice);
+  const config = await (await cachedFetch(url + ".json")).json();
+  const model = await (await cachedFetch(url, (got, total) => {
+    status("makeStatus", `Downloading the voice: ${Math.round(got / 1048576)} of ${Math.round((total || 63e6) / 1048576)} MB`, "busy");
+    bar("makeBar", total ? got / total : null);
+  })).arrayBuffer();
+  status("makeStatus", "Starting the voice…", "busy");
+  bar("makeBar", null);
+  const session = await ort.InferenceSession.create(model);
+  const lines = [];
+  const phonemizer = await piper.createPiperPhonemize({
+    print: l => lines.push(l),
+    printErr: () => {},
+    locateFile: f => f.endsWith(".wasm") ? PHONEMIZE + ".wasm" : f.endsWith(".data") ? PHONEMIZE + ".data" : f,
+  });
+  engine = { voice, ort, session, config, phonemizer, lines };
+  return engine;
+}
+
+function phonemes(e, words) {
+  e.lines.length = 0;
+  e.phonemizer.callMain(["-l", e.config.espeak.voice, "--input",
+    JSON.stringify(words.map(text => ({ text }))), "--espeak_data", "/espeak-ng-data"]);
+  if (e.lines.length !== words.length) throw new Error("the voice could not read every word");
+  return e.lines.map(l => JSON.parse(l).phoneme_ids);
+}
+
+async function speak(e, ids, slower) {
+  const inf = e.config.inference;
+  const feeds = {
+    input: new e.ort.Tensor("int64", ids, [1, ids.length]),
+    input_lengths: new e.ort.Tensor("int64", [ids.length]),
+    scales: new e.ort.Tensor("float32", [inf.noise_scale, inf.length_scale * slower, inf.noise_w]),
+  };
+  if (Object.keys(e.config.speaker_id_map || {}).length) feeds.sid = new e.ort.Tensor("int64", [0]);
+  const { output } = await e.session.run(feeds);
+  return { pcm: output.data, rate: e.config.audio.sample_rate };
+}
+
+// Trim silence, resample to 16 kHz, raise to a fixed peak, fade the ends, make 16-bit.
+async function prepare(pcm, rate) {
+  let peak = 0;
+  for (const v of pcm) peak = Math.max(peak, Math.abs(v));
+  const thr = Math.max(0.01, peak * 0.03);
+  let a = 0, b = pcm.length - 1;
+  while (a < b && Math.abs(pcm[a]) < thr) a++;
+  while (b > a && Math.abs(pcm[b]) < thr) b--;
+  const pad = Math.round(rate * 0.04);
+  const cut = pcm.slice(Math.max(0, a - pad), Math.min(pcm.length, b + pad));
+  const n = Math.ceil(cut.length * RATE / rate);
+  const ctx = new OfflineAudioContext(1, n, RATE);
+  const buf = ctx.createBuffer(1, cut.length, rate);
+  buf.copyToChannel(cut, 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start();
+  const out = (await ctx.startRendering()).getChannelData(0);
+  let p2 = 0;
+  for (const v of out) p2 = Math.max(p2, Math.abs(v));
+  const gain = p2 > 0 ? 0.9 / p2 : 1;
+  const fade = Math.round(RATE * 0.005);
+  const s16 = new Int16Array(out.length);
+  for (let i = 0; i < out.length; i++) {
+    let g = gain;
+    if (i < fade) g *= i / fade;
+    if (out.length - 1 - i < fade) g *= (out.length - 1 - i) / fade;
+    s16[i] = Math.max(-32768, Math.min(32767, Math.round(out[i] * g * 32767)));
+  }
+  return s16;
+}
+
+// ---------- IMA ADPCM, as main/spell_fmt.c decodes it ----------
+const STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66,
+  73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544,
+  598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024,
+  3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899,
+  15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const INDEX_ADJ = [-1, -1, -1, -1, 2, 4, 6, 8];
+
+function imaStep(st, nib) {
+  const step = STEP[st.index];
+  let diff = step >> 3;
+  if (nib & 4) diff += step;
+  if (nib & 2) diff += step >> 1;
+  if (nib & 1) diff += step >> 2;
+  st.pred += (nib & 8) ? -diff : diff;
+  st.pred = Math.max(-32768, Math.min(32767, st.pred));
+  st.index = Math.max(0, Math.min(88, st.index + INDEX_ADJ[nib & 7]));
+  return st.pred;
+}
+
+function imaEncode(s16) {
+  const st = { pred: 0, index: 0 };
+  const out = new Uint8Array((s16.length + 1) >> 1);
+  for (let i = 0; i < s16.length; i++) {
+    const step = STEP[st.index];
+    let diff = s16[i] - st.pred, nib = 0;
+    if (diff < 0) { nib = 8; diff = -diff; }
+    if (diff >= step) { nib |= 4; diff -= step; }
+    if (diff >= step >> 1) { nib |= 2; diff -= step >> 1; }
+    if (diff >= step >> 2) nib |= 1;
+    imaStep(st, nib);
+    out[i >> 1] |= (i & 1) ? nib << 4 : nib;
+  }
+  return out;
+}
+
+// ---------- the SPL1 blob (main/spell_fmt.h) ----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function buildBlob(title, words, sounds) {
+  const adpcm = sounds.map(imaEncode);
+  const tableEnd = HEADER + words.length * ENTRY;
+  const total = tableEnd + adpcm.reduce((n, a) => n + a.length, 0);
+  const blob = new Uint8Array(total);
+  const dv = new DataView(blob.buffer);
+  const ascii = s => Uint8Array.from(s, ch => ch.charCodeAt(0));
+  blob.set(ascii("SPL1"), 0);
+  blob[4] = 1;                          // version
+  blob[5] = 1;                          // IMA ADPCM
+  dv.setUint16(6, RATE, true);
+  dv.setUint16(8, words.length, true);
+  dv.setUint32(12, total, true);
+  blob.set(ascii(title), 24);
+  let off = tableEnd;
+  words.forEach((w, i) => {
+    const e = HEADER + i * ENTRY;
+    dv.setUint32(e, off, true);
+    dv.setUint32(e + 4, sounds[i].length, true);
+    dv.setInt16(e + 8, 0, true);        // ADPCM starts from silence
+    blob[e + 10] = 0;
+    blob.set(ascii(w), e + 12);
+    blob.set(adpcm[i], off);
+    off += adpcm[i].length;
+  });
+  dv.setUint32(16, crc32(blob.subarray(HEADER)), true);
+  return blob;
+}
+
+// ---------- making the sounds ----------
+let busy = false;
+let player = null;
+
+function playPcm(s16) {
+  if (player) player.stop();
+  const ctx = new AudioContext();
+  const buf = ctx.createBuffer(1, s16.length, RATE);
+  const ch = buf.getChannelData(0);
+  for (let i = 0; i < s16.length; i++) ch[i] = s16[i] / 32768;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.onended = () => ctx.close();
+  src.start();
+  player = src;
+}
+
+function showPreview(words, sounds) {
+  const ul = $("preview");
+  ul.innerHTML = "";
+  words.forEach((w, i) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = w;
+    const len = document.createElement("span");
+    len.className = "len";
+    len.textContent = (sounds[i].length / RATE).toFixed(1) + " s";
+    const btn = document.createElement("button");
+    btn.className = "secondary";
+    btn.textContent = "▶ Hear";
+    btn.addEventListener("click", () => playPcm(sounds[i]));
+    li.append(name, len, btn);
+    ul.append(li);
+  });
+}
+
+$("makeBtn").addEventListener("click", async () => {
+  const l = readList();
+  if (l.problem) return;
+  busy = true;
+  refresh();
+  $("preview").innerHTML = "";
+  try {
+    const e = await loadEngine($("voice").value);
+    const slower = +$("speed").value;
+    const ids = phonemes(e, l.words);
+    const sounds = [];
+    for (let i = 0; i < l.words.length; i++) {
+      status("makeStatus", `Making sound ${i + 1} of ${l.words.length}: ${l.words[i]}`, "busy");
+      bar("makeBar", i / l.words.length);
+      const { pcm, rate } = await speak(e, ids[i], slower);
+      sounds.push(await prepare(pcm, rate));
+    }
+    const blob = buildBlob(l.title, l.words, sounds);
+    made = { key: listKey(l), blob, sounds };
+    bar("makeBar", null);
+    const secs = sounds.reduce((n, s) => n + s.length, 0) / RATE;
+    status("makeStatus", `Ready: ${l.words.length} words, ${secs.toFixed(0)} s of speech, ${Math.round(blob.length / 1024)} KB. Tap ▶ to check a word.`, "ok");
+    showPreview(l.words, sounds);
+  } catch (err) {
+    console.error(err);
+    bar("makeBar", null);
+    status("makeStatus", "Couldn't make the sounds: " + (err.message || err), "bad");
+  } finally {
+    busy = false;
+    refresh();
+  }
+});
+
+// ---------- sending ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function readState(ctrl) {
+  const v = await ctrl.readValue();
+  return { state: v.getUint8(0), error: v.getUint8(1), received: v.getUint32(4, true) };
+}
+
+async function waitFor(ctrl, want, ms) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const s = await readState(ctrl);
+    if (s.state === want) return s;
+    if (s.state === RX.FAILED) throw new Error(RX_ERROR[s.error] || `error ${s.error}`);
+    if (Date.now() > end) throw new Error("the Passport stopped answering");
+    await sleep(300);
+  }
+}
+
+$("sendBtn").addEventListener("click", async () => {
+  if (!made) return;
+  const blob = made.blob;
+  let device;
+  try {
+    // must be the first thing the tap does: Chrome only shows the picker straight after a tap
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+  } catch (err) {
+    if (err.name !== "NotFoundError") status("sendStatus", "Bluetooth: " + err.message, "bad");
+    else status("sendStatus", "No Passport picked. Is it on the Spelling page?", "bad");
+    return;
+  }
+  busy = true;
+  refresh();
+  try {
+    status("sendStatus", "Connecting…", "busy");
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE);
+    const ctrl = await svc.getCharacteristic(CONTROL);
+    const data = await svc.getCharacteristic(DATA);
+
+    const begin = new Uint8Array(9);
+    const bdv = new DataView(begin.buffer);
+    begin[0] = 0x01;
+    bdv.setUint32(1, blob.length, true);
+    bdv.setUint32(5, new DataView(blob.buffer).getUint32(16, true), true);
+    status("sendStatus", "The Passport is making room…", "busy");
+    await ctrl.writeValueWithResponse(begin);
+    await waitFor(ctrl, RX.RECEIVING, 60000);
+
+    const t0 = Date.now();
+    for (let off = 0; off < blob.length; off += CHUNK) {
+      const n = Math.min(CHUNK, blob.length - off);
+      const piece = new Uint8Array(4 + n);
+      new DataView(piece.buffer).setUint32(0, off, true);
+      piece.set(blob.subarray(off, off + n), 4);
+      try {
+        await data.writeValueWithResponse(piece);
+      } catch (err) {
+        const s = await readState(ctrl).catch(() => null);
+        throw new Error(s && s.state === RX.FAILED ? RX_ERROR[s.error] : err.message);
+      }
+      const done = off + n;
+      bar("sendBar", done / blob.length);
+      const left = (Date.now() - t0) / done * (blob.length - done) / 1000;
+      status("sendStatus", `Sending ${Math.round(done / 1024)} of ${Math.round(blob.length / 1024)} KB` +
+        (done > CHUNK * 4 ? `, about ${Math.ceil(left)} s left` : ""), "busy");
+    }
+    status("sendStatus", "The Passport is checking the list…", "busy");
+    await ctrl.writeValueWithResponse(new Uint8Array([0x02]));
+    await waitFor(ctrl, RX.DONE, 30000);
+    bar("sendBar", null);
+    status("sendStatus", `Sent: ${made.sounds.length} words are on the Passport.`, "ok");
+  } catch (err) {
+    console.error(err);
+    bar("sendBar", null);
+    status("sendStatus", "Not sent: " + (err.message || err), "bad");
+  } finally {
+    try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch {}
+    busy = false;
+    refresh();
+  }
+});
+
+refresh();
+</script>
+</body>
+</html>
