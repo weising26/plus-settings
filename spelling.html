@@ -104,6 +104,7 @@
   .words .len { color: var(--muted); font-size: 13px; margin-left: auto; flex: none; }
   .words .txt { min-width: 0; overflow-wrap: anywhere; }
   .words button { flex: none; }
+  .words .pic { display: block; max-width: 100%; height: auto; border-radius: 6px; }
   ol.how { margin: 0; padding-left: 20px; }
   ol.how li { margin: 4px 0; }
   .hidden { display: none !important; }
@@ -113,7 +114,7 @@
 <main>
   <header>
     <h1>Spelling test</h1>
-    <p class="sub">Type this week's words or sentences. The phone makes the voice, then sends the words and their sounds to the FoloToy Passport over Bluetooth.</p>
+    <p class="sub">Type this week's words or sentences, in English, Chinese or Malay. The phone makes the voice, then sends the words and their sounds to the FoloToy Passport over Bluetooth.</p>
   </header>
 
   <section id="noBluetooth" class="card hidden">
@@ -122,7 +123,13 @@
 
   <section class="card">
     <h2>Words</h2>
-    <label class="field" for="title">List name (shown on the Passport)</label>
+    <label class="field" for="lang">Language</label>
+    <select id="lang">
+      <option value="en">English</option>
+      <option value="zh">中文 (Chinese)</option>
+      <option value="ms">Bahasa Melayu (Malay)</option>
+    </select>
+    <label class="field gap" for="title">List name (shown on the Passport, English letters and numbers)</label>
     <input id="title" type="text" maxlength="31" placeholder="Week 12" autocomplete="off">
     <label class="field gap" for="words">One word or sentence per line</label>
     <textarea id="words" spellcheck="false" autocapitalize="none" autocomplete="off" placeholder="because&#10;beautiful&#10;The cat sat on the mat."></textarea>
@@ -134,13 +141,7 @@
     <div class="two">
       <div>
         <label class="field" for="voice">Voice</label>
-        <select id="voice">
-          <option value="en_US-hfc_female-medium">US English, woman</option>
-          <option value="en_US-lessac-medium">US English, woman 2</option>
-          <option value="en_US-ryan-medium">US English, man</option>
-          <option value="en_GB-jenny_dioco-medium">British English, woman</option>
-          <option value="en_GB-alan-medium">British English, man</option>
-        </select>
+        <select id="voice"></select>
       </div>
       <div>
         <label class="field" for="speed">Speed</label>
@@ -187,10 +188,12 @@ const RX_ERROR = ["", "the list is too big", "the Passport could not write its m
   "the Passport was not ready"];
 const RATE = 16000;
 const MAX_WORDS = 60;
-const TEXT_MAX = 99;           // a word or a whole sentence
+const TEXT_MAX = { en: 99, ms: 99, zh: 40 };   // characters in a line (a word or a sentence)
+const TEXT_BYTES = 131;        // the entry's UTF-8 text field
 const TITLE_MAX = 31;
-const HEADER = 64, ENTRY = 112;
-const VERSION = 2;
+const HEADER = 64, ENTRY = 160;
+const VERSION = 3;
+const PIC_W = 200, PIC_H = 80; // a line's picture, at most (SPELL_PIC_W x SPELL_PIC_H)
 const CAPACITY = 0x3b0000;      // the Passport's spell partition (partitions.csv)
 const CHUNK = 496;            // data bytes per write (+4 for the offset)
 
@@ -200,6 +203,27 @@ const PHONEMIZE = "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.
 const ORT_JS = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/+esm";
 const ORT_WASM = "https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/";
 const VOICES = "https://huggingface.co/diffusionstudio/piper-voices/resolve/main/";
+const VOICES_RHASSPY = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
+const PINYIN_JS = "https://cdn.jsdelivr.net/npm/pinyin-pro@3.29.5/+esm";
+
+// value: Piper voice id, then the eSpeak language to read it with when that differs
+// from the voice's own (Malay text through the Indonesian voice)
+const VOICE_LIST = {
+  en: [["en_US-hfc_female-medium", "US English, woman"],
+       ["en_US-lessac-medium", "US English, woman 2"],
+       ["en_US-ryan-medium", "US English, man"],
+       ["en_GB-jenny_dioco-medium", "British English, woman"],
+       ["en_GB-alan-medium", "British English, man"]],
+  zh: [["zh_CN-xiao_ya-medium", "Woman (小雅), from pinyin"],
+       ["zh_CN-huayan-medium", "Woman (华燕)"]],
+  ms: [["id_ID-news_tts-medium|ms", "Malaysian pronunciation"],
+       ["id_ID-news_tts-medium|id", "Indonesian pronunciation"]],
+};
+const PLACEHOLDER = {
+  en: "because\nbeautiful\nThe cat sat on the mat.",
+  zh: "朋友\n学校\n我喜欢吃苹果。",
+  ms: "sekolah\nkawan\nSaya suka makan nasi lemak.",
+};
 const CACHE = "passport-spelling-voices";
 
 const $ = id => document.getElementById(id);
@@ -211,30 +235,39 @@ const store = {
 if (!navigator.bluetooth) $("noBluetooth").classList.remove("hidden");
 
 // ---------- word list ----------
-// The Passport's font has plain letters only: accents are dropped, other symbols refused.
-function clean(s) {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+// English and Malay: accents are dropped (the voices read plain letters), other symbols
+// refused. Chinese: Chinese characters, Chinese punctuation and plain letters. The
+// Passport shows each line as a picture drawn here, so it needs no font for any of it.
+const CJK = "\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\u3000-\u303f";
+function clean(s, lang) {
+  s = s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+  return lang === "zh" ? s : s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 const printable = s => /^[\x20-\x7e]*$/.test(s);
+const allowed = (s, lang) => lang === "zh" ? new RegExp(`^[\\x20-\\x7e${CJK}]*$`).test(s) : printable(s);
+const chars = s => [...s].length;
 
 function readList() {
-  const words = $("words").value.split("\n").map(clean).filter(w => w.length > 0);
-  const title = clean($("title").value);
+  const lang = $("lang").value;
+  const words = $("words").value.split("\n").map(w => clean(w, lang)).filter(w => w.length > 0);
+  const title = clean($("title").value, "en");
+  const max = TEXT_MAX[lang];
   let problem = "";
   if (!words.length) problem = "Type at least one word or sentence.";
   else if (words.length > MAX_WORDS) problem = `At most ${MAX_WORDS} lines (this list has ${words.length}).`;
-  else if (title.length > TITLE_MAX || !printable(title)) problem = "The list name has letters the Passport can't show.";
+  else if (title.length > TITLE_MAX || !printable(title)) problem = "Use English letters and numbers for the list name.";
   else {
-    const bad = words.find(w => w.length > TEXT_MAX || !printable(w));
-    if (bad) problem = bad.length > TEXT_MAX ? `“${bad.slice(0, 30)}…” is too long (${TEXT_MAX} characters at most, spaces included).`
-                                             : `“${bad}” has letters the Passport can't show.`;
+    const bad = words.find(w => chars(w) > max || !allowed(w, lang) ||
+                                new TextEncoder().encode(w).length > TEXT_BYTES);
+    if (bad) problem = allowed(bad, lang)
+      ? `“${[...bad].slice(0, 20).join("")}…” is too long (${max} characters at most, spaces included).`
+      : `“${bad}” has letters this language can't use.`;
   }
-  return { title, words, problem };
+  return { lang, title, words, problem };
 }
 
 let made = null;        // { key, words, title, blob, sounds: [{ pcm16 }] }
-const listKey = l => JSON.stringify([l.title, l.words, $("voice").value, $("speed").value]);
+const listKey = l => JSON.stringify([l.lang, l.title, l.words, $("voice").value, $("speed").value]);
 
 function refresh() {
   const l = readList();
@@ -250,10 +283,24 @@ function refresh() {
   }
 }
 
-for (const [id, key] of [["title", "title"], ["words", "words"], ["voice", "voice"], ["speed", "speed"]]) {
+// the voices of the chosen language; each language remembers its own voice
+function fillVoices() {
+  const lang = $("lang").value;
+  const sel = $("voice");
+  sel.innerHTML = "";
+  for (const [value, name] of VOICE_LIST[lang]) sel.append(new Option(name, value));
+  sel.value = store.get("voice." + lang, VOICE_LIST[lang][0][0]);
+  if (!sel.value) sel.selectedIndex = 0;
+  $("words").placeholder = PLACEHOLDER[lang];
+}
+$("lang").value = store.get("lang", "en");
+if (!$("lang").value) $("lang").value = "en";
+fillVoices();
+$("lang").addEventListener("input", () => { store.set("lang", $("lang").value); fillVoices(); refresh(); });
+$("voice").addEventListener("input", () => { store.set("voice." + $("lang").value, $("voice").value); refresh(); });
+for (const [id, key] of [["title", "title"], ["words", "words"], ["speed", "speed"]]) {
   const el = $(id);
   el.value = store.get(key, el.value);
-  if (id === "voice" && !el.value) el.selectedIndex = 0;
   el.addEventListener("input", () => { store.set(key, el.value); refresh(); });
 }
 
@@ -269,7 +316,7 @@ function bar(id, frac) {
 }
 
 // ---------- voice ----------
-let engine = null;     // { voice, ort, session, config, phonemizer }
+let engine = null;     // { voice, ort, session, config, phonemizer, espeak, pinyin }
 
 async function cachedFetch(url, onProgress) {
   const cache = await caches.open(CACHE);
@@ -295,12 +342,15 @@ async function cachedFetch(url, onProgress) {
 
 function voicePath(id) {
   // en_GB-jenny_dioco-medium -> en/en_GB/jenny_dioco/medium/en_GB-jenny_dioco-medium.onnx
+  // (English from the mirror it has always come from, so phones keep their download)
   const [locale, name, quality] = id.split("-");
-  return `${VOICES}${locale.split("_")[0]}/${locale}/${name}/${quality}/${id}.onnx`;
+  const base = locale.startsWith("en_") ? VOICES : VOICES_RHASSPY;
+  return `${base}${locale.split("_")[0]}/${locale}/${name}/${quality}/${id}.onnx`;
 }
 
-async function loadEngine(voice) {
-  if (engine && engine.voice === voice) return engine;
+async function loadEngine(value) {
+  if (engine && engine.value === value) return engine;
+  const [voice, espeak] = value.split("|");
   status("makeStatus", "Loading the voice…", "busy");
   const [piper, ort] = await Promise.all([import(PIPER_JS), import(ORT_JS)]);
   ort.env.wasm.wasmPaths = ORT_WASM;
@@ -320,13 +370,44 @@ async function loadEngine(voice) {
     printErr: () => {},
     locateFile: f => f.endsWith(".wasm") ? PHONEMIZE + ".wasm" : f.endsWith(".data") ? PHONEMIZE + ".data" : f,
   });
-  engine = { voice, ort, session, config, phonemizer, lines };
+  // pinyin voices (Piper 1.4 Chinese) read initials, finals and tones, not eSpeak phonemes
+  const pinyin = config.phoneme_type === "pinyin" ? (await import(PINYIN_JS)).pinyin : null;
+  engine = { value, voice, ort, session, config, phonemizer, lines, pinyin,
+             espeak: espeak || (config.espeak && config.espeak.voice) };
   return engine;
 }
 
+// Chinese as Piper 1.4 tokenises it (piper_tts/phonemize_chinese.py): each syllable is
+// initial (Ø for none), final, tone; a pad follows every tone and pause; ü is "v"
+const INITIALS = ["zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h",
+                  "j", "q", "x", "r", "z", "c", "s", "y", "w"];
+const GROUP_END = new Set(["1", "2", "3", "4", "5", "。", "？", "！", ".", "?", "!", "—", "…", "、",
+                           "，", "：", "；", ",", ":", ";", " "]);
+function pinyinIds(e, text) {
+  const map = e.config.phoneme_id_map;
+  const sylls = e.pinyin(text, { toneType: "num", type: "array", v: true });
+  const ch = [...text];
+  const ids = [...map["^"]];
+  const add = t => { if (!map[t]) return; ids.push(...map[t]); if (GROUP_END.has(t)) ids.push(...map["_"]); };
+  sylls.forEach((s, i) => {
+    const m = /^([a-zv]+?)([0-5])$/.exec(s);
+    if (!m) { add(ch[i]); return; }     // punctuation (anything else is skipped)
+    const tone = m[2] === "0" ? "5" : m[2];
+    const ini = INITIALS.find(c => m[1].startsWith(c)) || "";
+    let fin = m[1].slice(ini.length);
+    if ("jqxy".includes(ini) && fin.startsWith("u")) fin = "v" + fin.slice(1); // ju = jü
+    add(ini || "Ø");
+    add(fin);
+    add(tone);
+  });
+  ids.push(...map["$"]);
+  return ids;
+}
+
 function phonemes(e, words) {
+  if (e.pinyin) return words.map(w => pinyinIds(e, w));
   e.lines.length = 0;
-  e.phonemizer.callMain(["-l", e.config.espeak.voice, "--input",
+  e.phonemizer.callMain(["-l", e.espeak, "--input",
     JSON.stringify(words.map(text => ({ text }))), "--espeak_data", "/espeak-ng-data"]);
   if (e.lines.length !== words.length) throw new Error("the voice could not read every word");
   return e.lines.map(l => JSON.parse(l).phoneme_ids);
@@ -393,6 +474,90 @@ function ulawEncode(s16) {
   return out;
 }
 
+// ---------- a line as a picture (LVGL A8: one alpha byte a pixel) ----------
+// The Passport shows this when the spelling is revealed, tinted green: any language
+// shows the same way, with no font on the Passport.
+const FONT = {
+  zh: '"Noto Sans SC", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif',
+  en: 'Roboto, "Noto Sans", "Segoe UI", Arial, sans-serif',
+};
+const CLOSING = /^[。，、；：？！）」』】》〉…,.;:?!)\]}%]/;
+const TOKENS = new RegExp(`[${CJK}]|[^\\s${CJK}]+|\\s+`, "g");
+
+function wrapLines(ctx, text, width) {
+  const lines = [];
+  let line = "";
+  for (let tok of text.match(TOKENS) || []) {
+    if (/^\s+$/.test(tok)) { if (line) line += " "; continue; }
+    if (ctx.measureText(line + tok).width <= width) { line += tok; continue; }
+    if (line.trim()) lines.push(line.trim());
+    line = "";
+    while (ctx.measureText(tok).width > width) {      // a word wider than the screen
+      let n = tok.length;
+      while (n > 1 && ctx.measureText(tok.slice(0, n)).width > width) n--;
+      lines.push(tok.slice(0, n));
+      tok = tok.slice(n);
+    }
+    line = tok;
+  }
+  if (line.trim()) lines.push(line.trim());
+  return lines;
+}
+
+function drawLine(text, lang) {
+  const canvas = document.createElement("canvas");
+  canvas.width = PIC_W;
+  canvas.height = PIC_H;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  let size = 0, lines = [];
+  for (const s of [30, 26, 22, 19, 16, 14, 12]) {     // the biggest that fits
+    ctx.font = `600 ${s}px ${FONT[lang] || FONT.en}`;
+    lines = wrapLines(ctx, text, PIC_W - 4);
+    size = s;
+    // a smaller size rather than a line starting with closing punctuation (a lone "。")
+    const stranded = lines.slice(1).some(l => CLOSING.test(l));
+    if (lines.length * Math.round(s * 1.25) <= PIC_H && !stranded) break;
+  }
+  const lh = Math.round(size * 1.25);
+  const top = Math.max(0, Math.round((PIC_H - lines.length * lh) / 2));
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((l, i) => ctx.fillText(l, PIC_W / 2, top + i * lh + lh / 2));
+  // keep only the drawn part, as alpha bytes
+  const rgba = ctx.getImageData(0, 0, PIC_W, PIC_H).data;
+  let x0 = PIC_W, y0 = PIC_H, x1 = -1, y1 = -1;
+  for (let y = 0; y < PIC_H; y++)
+    for (let x = 0; x < PIC_W; x++)
+      if (rgba[(y * PIC_W + x) * 4 + 3]) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  if (x1 < 0) return null;                            // nothing the phone could draw
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, a8 = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) a8[y * w + x] = rgba[((y0 + y) * PIC_W + x0 + x) * 4 + 3];
+  return { w, h, a8 };
+}
+
+// the picture as the Passport will show it (green on its dark card), for the list below
+function pictureUrl(pic) {
+  const c = document.createElement("canvas");
+  c.width = pic.w;
+  c.height = pic.h;
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(pic.w, pic.h);
+  for (let i = 0; i < pic.a8.length; i++) {
+    const a = pic.a8[i] / 255;
+    img.data.set([Math.round(0x16 + (0x34 - 0x16) * a), Math.round(0x1c + (0xd3 - 0x1c) * a),
+                  Math.round(0x24 + (0x99 - 0x24) * a), 255], i * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+  return c.toDataURL();
+}
+
 // ---------- the SPL1 blob (main/spell_fmt.h) ----------
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
@@ -409,10 +574,11 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-function buildBlob(title, words, sounds) {
+function buildBlob(title, words, sounds, pics) {
   const coded = sounds.map(ulawEncode);
   const tableEnd = HEADER + words.length * ENTRY;
-  const total = tableEnd + coded.reduce((n, a) => n + a.length, 0);
+  const total = tableEnd + coded.reduce((n, a) => n + a.length, 0) +
+                pics.reduce((n, p) => n + (p ? p.a8.length : 0), 0);
   const blob = new Uint8Array(total);
   const dv = new DataView(blob.buffer);
   const ascii = s => Uint8Array.from(s, ch => ch.charCodeAt(0));
@@ -428,9 +594,19 @@ function buildBlob(title, words, sounds) {
     const e = HEADER + i * ENTRY;
     dv.setUint32(e, off, true);
     dv.setUint32(e + 4, sounds[i].length, true);
-    blob.set(ascii(w), e + 12);
+    blob.set(new TextEncoder().encode(w), e + 28);   // UTF-8, checked to fit by readList
     blob.set(coded[i], off);
     off += coded[i].length;
+  });
+  words.forEach((w, i) => {
+    const p = pics[i];
+    if (!p) return;                                   // the Passport shows the text then
+    const e = HEADER + i * ENTRY;
+    dv.setUint32(e + 12, off, true);
+    dv.setUint16(e + 16, p.w, true);
+    dv.setUint16(e + 18, p.h, true);
+    blob.set(p.a8, off);
+    off += p.a8.length;
   });
   dv.setUint32(16, crc32(blob.subarray(HEADER)), true);
   return blob;
@@ -454,14 +630,22 @@ function playPcm(s16) {
   player = src;
 }
 
-function showPreview(words, sounds) {
+function showPreview(words, sounds, pics) {
   const ul = $("preview");
   ul.innerHTML = "";
   words.forEach((w, i) => {
     const li = document.createElement("li");
     const name = document.createElement("span");
     name.className = "txt";
-    name.textContent = w;
+    if (pics[i]) {                                    // what the Passport will show
+      const img = document.createElement("img");
+      img.className = "pic";
+      img.alt = w;
+      img.src = pictureUrl(pics[i]);
+      name.append(img);
+    } else {
+      name.textContent = w;
+    }
     const len = document.createElement("span");
     len.className = "len";
     len.textContent = (sounds[i].length / RATE).toFixed(1) + " s";
@@ -491,14 +675,15 @@ $("makeBtn").addEventListener("click", async () => {
       const { pcm, rate } = await speak(e, ids[i], slower);
       sounds.push(await prepare(pcm, rate));
     }
-    const blob = buildBlob(l.title, l.words, sounds);
+    const pics = l.words.map(w => drawLine(w, l.lang));
+    const blob = buildBlob(l.title, l.words, sounds, pics);
     if (blob.length > CAPACITY)
       throw new Error(`the list is ${(blob.length / 1048576).toFixed(1)} MB, more than the Passport holds (${(CAPACITY / 1048576).toFixed(1)} MB). Use fewer or shorter lines, or Normal speed.`);
     made = { key: listKey(l), blob, sounds };
     bar("makeBar", null);
     const secs = sounds.reduce((n, s) => n + s.length, 0) / RATE;
     status("makeStatus", `Ready: ${l.words.length} lines, ${secs.toFixed(0)} s of speech, ${Math.round(blob.length / 1024)} KB. Tap ▶ to check one.`, "ok");
-    showPreview(l.words, sounds);
+    showPreview(l.words, sounds, pics);
   } catch (err) {
     console.error(err);
     bar("makeBar", null);
