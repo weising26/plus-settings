@@ -55,6 +55,13 @@
   ol.how { margin: 0; padding-left: 20px; }
   ol.how li { margin: 4px 0; }
   .hidden { display: none !important; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); margin-top: 10px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1 1 0; min-width: 0; padding: 9px 4px; background: transparent; color: var(--text); border-color: var(--line); }
+  .seg button.on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  input[type=file] { width: 100%; font: inherit; font-size: 14px; color: var(--muted); }
+  .game { font-weight: 600; }
 
   /* the touch pad: also lights up for the gamepad's keys */
   .pad { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; user-select: none; touch-action: none; }
@@ -75,7 +82,7 @@
 <main>
   <header>
     <h1>Game Boy pad</h1>
-    <p class="sub">Use a Bluetooth gamepad (like the ThundeRobot G25) with the Passport's Game Boy. The gamepad connects to this phone; this page passes its buttons on to the Passport.</p>
+    <p class="sub">Play the Passport's Game Boy with a Bluetooth gamepad (like the ThundeRobot G25), load other games, and set the sound. The gamepad connects to this phone; this page passes its buttons on to the Passport.</p>
   </header>
   <section id="noBluetooth" class="card hidden">
     <p><strong>This browser can't use Bluetooth.</strong> Open this page in Chrome on Android.</p>
@@ -86,6 +93,26 @@
     <p class="sub">On the Passport, open <strong>Games › Game Boy</strong>. Then tap Connect and pick “Passport GB”.</p>
     <button id="connectBtn" class="primary full gap">Connect to Passport</button>
     <p id="linkStatus" class="status"></p>
+  </section>
+
+  <section class="card">
+    <h2>Game</h2>
+    <div class="row"><span>On the Passport</span><span id="gameNow" class="game">–</span></div>
+    <label class="sub gap" for="romFile" style="display:block">Load another game (a .gb or .gbc file on this phone). Each game keeps its own save on the Passport.</label>
+    <input id="romFile" class="gap" type="file" accept=".gb,.gbc,application/octet-stream">
+    <p id="romInfo" class="status sub"></p>
+    <button id="loadBtn" class="primary full gap" disabled>Load on the Passport</button>
+    <p id="loadStatus" class="status"></p>
+    <div id="loadBar" class="bar hidden"><div></div></div>
+    <p class="sub gap">The game file goes only from this phone to the Passport. Loading takes 1 to 3 minutes; keep the phone near the Passport.</p>
+  </section>
+
+  <section class="card">
+    <h2>Sound</h2>
+    <div id="sound" class="seg">
+      <button data-level="0">Off</button><button data-level="1">Low</button><button data-level="2">Medium</button><button data-level="3">High</button>
+    </div>
+    <p id="soundStatus" class="status sub">Connect to change it.</p>
   </section>
 
   <section class="card">
@@ -130,6 +157,9 @@
 "use strict";
 const SERVICE = "6b3e0001-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
 const KEYS = "6b3e0002-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
+const INFO = "6b3e0003-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
+const CTRL = "6b3e0004-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
+const DATA = "6b3e0005-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
 // Game Boy key bits, as the Passport takes them (Peanut-GB's JOYPAD_*)
 const BIT = { a: 0x01, b: 0x02, select: 0x04, start: 0x08, right: 0x10, left: 0x20, up: 0x40, down: 0x80 };
 const STICK = 0.5;
@@ -138,6 +168,8 @@ const $ = (id) => document.getElementById(id);
 if (!navigator.bluetooth) $("noBluetooth").classList.remove("hidden");
 
 let device = null, keysChar = null, connected = false;
+let infoChar = null, ctrlChar = null, dataChar = null;
+let loading = false, rom = null, restarting = false;
 let sent = -1, sending = false;
 let touchBits = 0, padBits = 0;
 let wakeLock = null;
@@ -154,21 +186,30 @@ async function link() {
   const server = await device.gatt.connect();
   const svc = await server.getPrimaryService(SERVICE);
   keysChar = await svc.getCharacteristic(KEYS);
+  try {
+    infoChar = await svc.getCharacteristic(INFO);
+    ctrlChar = await svc.getCharacteristic(CTRL);
+    dataChar = await svc.getCharacteristic(DATA);
+  } catch (e) {
+    infoChar = ctrlChar = dataChar = null; // older Passport firmware: keys only
+  }
   connected = true;
+  restarting = false;
   sent = -1;
   status("Connected. Play!", "ok");
   $("connectBtn").textContent = "Disconnect";
   keepAwake();
   push();
+  await showInfo();
 }
 
 async function reconnect() {
-  for (let i = 0; i < 5 && device && !connected; i++) {
+  for (let i = 0; i < 10 && device && !connected; i++) {
     try {
       await link();
       return;
     } catch (e) {
-      status(`Lost the Passport, trying again (${i + 1})…`, "busy");
+      status(restarting ? "The Passport is restarting with the new game…" : `Lost the Passport, trying again (${i + 1})…`, "busy");
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
@@ -191,7 +232,9 @@ $("connectBtn").addEventListener("click", async () => {
   }
   device.addEventListener("gattserverdisconnected", () => {
     connected = false;
-    keysChar = null;
+    keysChar = infoChar = ctrlChar = dataChar = null;
+    $("gameNow").textContent = "–";
+    refresh();
     $("connectBtn").textContent = "Connect to Passport";
     if (device) reconnect();
     else status("Disconnected.", "");
@@ -205,7 +248,7 @@ $("connectBtn").addEventListener("click", async () => {
 
 // Send the keys when they change; one write at a time, always the newest state.
 async function push() {
-  if (!connected || !keysChar || sending) return;
+  if (!connected || !keysChar || sending || loading) return;
   const bits = touchBits | padBits;
   if (bits === sent) return;
   sending = true;
@@ -231,6 +274,177 @@ async function keepAwake() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && connected) keepAwake();
+});
+
+// --- the game and the sound ---------------------------------------------------
+const STATE = { IDLE: 0, RECEIVING: 1, LOADED: 2, FAILED: 3 };
+const LOAD_ERROR = ["", "the game is too big for the Passport (2 MB at most)", "the Passport could not write its memory",
+  "the game arrived damaged; try again", "the game arrived incomplete; try again"];
+// cartridge types Peanut-GB runs: none, MBC1, MBC2, MBC3 (with clock), MBC5
+const CART_OK = new Set([0x00, 0x01, 0x02, 0x03, 0x05, 0x06, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e]);
+
+function setStatus(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+
+async function readInfo() {
+  const v = await infoChar.readValue();
+  let title = "";
+  for (let i = 12; i < Math.min(28, v.byteLength); i++) {
+    const c = v.getUint8(i);
+    if (!c) break;
+    title += String.fromCharCode(c);
+  }
+  return { state: v.getUint8(1), error: v.getUint8(2), sound: v.getUint8(3),
+           received: v.getUint32(4, true), mtu: v.getUint16(8, true), title };
+}
+
+async function showInfo() {
+  if (!infoChar) {
+    $("gameNow").textContent = "(update the Passport)";
+    refresh();
+    return;
+  }
+  try {
+    const i = await readInfo();
+    $("gameNow").textContent = i.title || "No game yet";
+    showSound(i.sound);
+    setStatus("soundStatus", "", "");
+  } catch (e) { /* shown next time */ }
+  refresh();
+}
+
+function showSound(level) {
+  for (const b of $("sound").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.level === level);
+}
+for (const b of $("sound").querySelectorAll("button")) {
+  b.addEventListener("click", async () => {
+    if (!connected || !ctrlChar || loading) { setStatus("soundStatus", "Connect to the Passport first.", "bad"); return; }
+    try {
+      await ctrlChar.writeValueWithResponse(new Uint8Array([0x03, +b.dataset.level]));
+      showSound(+b.dataset.level);
+      setStatus("soundStatus", "", "");
+    } catch (e) {
+      setStatus("soundStatus", "Couldn't change it: " + e.message, "bad");
+    }
+  });
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// what the file is, or why it can't go on the Passport
+function checkRom(b) {
+  if (b.length < 0x8000 || b.length % 0x8000) return { error: "This isn't a Game Boy game file." };
+  if (b.length > 0x200000) return { error: "This game is too big for the Passport (2 MB at most)." };
+  let sum = 0;
+  for (let i = 0x134; i <= 0x14c; i++) sum = (sum - b[i] - 1) & 0xff;
+  if (sum !== b[0x14d]) return { error: "This isn't a Game Boy game file (its header doesn't check out)." };
+  const cgb = b[0x143];
+  let title = "";
+  for (let i = 0x134; i < (cgb & 0x80 ? 0x143 : 0x144); i++) {
+    if (!b[i]) break;
+    title += String.fromCharCode(b[i]);
+  }
+  title = title.replace(/[^\x20-\x7e]/g, "").trim();
+  if (cgb === 0xc0) return { error: `${title || "This game"} only runs on a Game Boy Color, which the Passport can't play.` };
+  if (!CART_OK.has(b[0x147])) return { error: `${title || "This game"} uses a cartridge type the Passport can't play.` };
+  return { title: title || "Game", colour: cgb === 0x80, clock: b[0x147] === 0x0f || b[0x147] === 0x10 };
+}
+
+$("romFile").addEventListener("change", async () => {
+  rom = null;
+  const f = $("romFile").files[0];
+  if (!f) { setStatus("romInfo", "", "sub"); refresh(); return; }
+  const b = new Uint8Array(await f.arrayBuffer());
+  const c = checkRom(b);
+  if (c.error) {
+    setStatus("romInfo", c.error, "bad");
+  } else {
+    rom = { bytes: b, title: c.title };
+    let note = `${c.title}, ${Math.round(b.length / 1024)} KB.`;
+    if (c.colour) note += " A Game Boy Color game that also runs on the original Game Boy: it plays in Game Boy colours.";
+    if (c.clock) note += " Its clock follows the Passport's.";
+    setStatus("romInfo", note, "ok");
+  }
+  refresh();
+});
+
+function refresh() {
+  $("loadBtn").disabled = !rom || !connected || !ctrlChar || loading;
+}
+
+function bar(frac) {
+  $("loadBar").classList.remove("hidden");
+  $("loadBar").firstElementChild.style.width = Math.round(frac * 100) + "%";
+}
+
+$("loadBtn").addEventListener("click", async () => {
+  if (!rom || !connected || !ctrlChar) return;
+  const b = rom.bytes, size = b.length;
+  loading = true;
+  refresh();
+  const t0 = Date.now();
+  try {
+    setStatus("loadStatus", "Starting… (the game on the Passport is saved first)", "busy");
+    bar(0);
+    const begin = new Uint8Array(9);
+    const dv = new DataView(begin.buffer);
+    begin[0] = 0x01;
+    dv.setUint32(1, size, true);
+    dv.setUint32(5, crc32(b), true);
+    await ctrlChar.writeValueWithResponse(begin);
+    let info = await readInfo();
+    if (info.state !== STATE.RECEIVING) throw new Error(LOAD_ERROR[info.error] || "the Passport didn't start the load");
+    const chunk = Math.max(16, Math.min(500, info.mtu - 3 - 4));
+    const WINDOW = 16384;
+    let off = 0, stuck = 0;
+    while (off < size) {
+      const end = Math.min(size, off + WINDOW);
+      for (let o = off; o < end; o += chunk) {
+        const n = Math.min(chunk, size - o);
+        const pkt = new Uint8Array(4 + n);
+        new DataView(pkt.buffer).setUint32(0, o, true);
+        pkt.set(b.subarray(o, o + n), 4);
+        await dataChar.writeValueWithoutResponse(pkt);
+      }
+      info = await readInfo();
+      if (info.state === STATE.FAILED) throw new Error(LOAD_ERROR[info.error] || "the Passport stopped the load");
+      stuck = info.received > off ? 0 : stuck + 1;
+      if (stuck >= 5) throw new Error("the Passport stopped taking the game");
+      off = info.received;
+      bar(off / size);
+      const secs = (Date.now() - t0) / 1000;
+      const left = off ? Math.max(0, Math.round(secs * (size - off) / off)) : 0;
+      setStatus("loadStatus", `Sending ${rom.title}: ${Math.round(off / size * 100)}%` + (off ? `, about ${left} s left` : ""), "busy");
+    }
+    setStatus("loadStatus", "Checking the game…", "busy");
+    await ctrlChar.writeValueWithResponse(new Uint8Array([0x02]));
+    info = await readInfo();
+    if (info.state !== STATE.LOADED) throw new Error(LOAD_ERROR[info.error] || "the Passport didn't take the game");
+    bar(1);
+    restarting = true;
+    setStatus("loadStatus", `${rom.title} is on the Passport (${Math.round((Date.now() - t0) / 1000)} s). It restarts with it now; this page reconnects.`, "ok");
+  } catch (err) {
+    setStatus("loadStatus", "Load failed: " + err.message + ". The Passport restarts; then tap Load again.", "bad");
+  } finally {
+    loading = false;
+    refresh();
+  }
 });
 
 // --- the gamepad --------------------------------------------------------------
