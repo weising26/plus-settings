@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<title>Passport Game Boy pad</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1b1d22; --muted: #5f6672; --line: #e1e4e9;
+    --accent: #2f6fde; --accent-text: #ffffff; --ok: #1d8a4e; --warn: #a65d00; --danger: #c8322f;
+    --key: #e9ecf1; --key-on: #2f6fde; --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317; --card: #1b1e24; --text: #eceef2; --muted: #9aa2ae; --line: #2c3039;
+      --accent: #5b8ff0; --accent-text: #0d1117; --ok: #47c07d; --warn: #e0a24a; --danger: #f07370;
+      --key: #2a2e37; --key-on: #5b8ff0; --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+  }
+  main { max-width: 520px; margin: 0 auto; }
+  header { margin: 8px 0 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+  p { margin: 0; }
+  .sub { color: var(--muted); font-size: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px; margin-bottom: 14px; box-shadow: var(--shadow);
+  }
+  button {
+    font: inherit; font-weight: 600; border-radius: 10px; border: 1px solid transparent;
+    padding: 11px 16px; min-height: 44px; cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .primary { background: var(--accent); color: var(--accent-text); }
+  .secondary { background: transparent; color: var(--text); border-color: var(--line); }
+  .full { width: 100%; }
+  .gap { margin-top: 12px; }
+  .status { font-size: 14px; margin-top: 10px; min-height: 1.45em; }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--danger); }
+  .status.busy { color: var(--warn); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 15px; }
+  .row + .row { margin-top: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; display: inline-block; margin-right: 8px; }
+  .dot.on { background: var(--ok); }
+  ol.how { margin: 0; padding-left: 20px; }
+  ol.how li { margin: 4px 0; }
+  .hidden { display: none !important; }
+
+  /* the touch pad: also lights up for the gamepad's keys */
+  .pad { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; user-select: none; touch-action: none; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 4px; justify-content: center; }
+  .k {
+    background: var(--key); color: var(--text); border-radius: 10px; display: flex;
+    align-items: center; justify-content: center; font-weight: 700; font-size: 15px;
+  }
+  .k.on { background: var(--key-on); color: var(--accent-text); }
+  .ab { display: flex; gap: 14px; justify-content: center; align-items: center; }
+  .ab .k { width: 64px; height: 64px; border-radius: 50%; font-size: 20px; }
+  .ab .k.b { margin-top: 36px; }
+  .ss { grid-column: 1 / -1; display: flex; gap: 14px; justify-content: center; }
+  .ss .k { width: 92px; height: 34px; border-radius: 17px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Game Boy pad</h1>
+    <p class="sub">Use a Bluetooth gamepad (like the ThundeRobot G25) with the Passport's Game Boy. The gamepad connects to this phone; this page passes its buttons on to the Passport.</p>
+  </header>
+  <section id="noBluetooth" class="card hidden">
+    <p><strong>This browser can't use Bluetooth.</strong> Open this page in Chrome on Android.</p>
+  </section>
+
+  <section class="card">
+    <h2>Passport</h2>
+    <p class="sub">On the Passport, open <strong>Games › Game Boy</strong>. Then tap Connect and pick “Passport GB”.</p>
+    <button id="connectBtn" class="primary full gap">Connect to Passport</button>
+    <p id="linkStatus" class="status"></p>
+  </section>
+
+  <section class="card">
+    <h2>Gamepad</h2>
+    <div class="row"><span><span id="padDot" class="dot"></span><span id="padName">No gamepad yet</span></span></div>
+    <p id="padHint" class="sub gap">Pair the gamepad with this phone in Android's Bluetooth settings (on the G25: hold <strong>HOME + X</strong>), then press any of its buttons here.</p>
+  </section>
+
+  <section class="card">
+    <h2>Buttons</h2>
+    <div class="pad">
+      <div class="dpad">
+        <span></span><div class="k" data-key="up">▲</div><span></span>
+        <div class="k" data-key="left">◀</div><span></span><div class="k" data-key="right">▶</div>
+        <span></span><div class="k" data-key="down">▼</div><span></span>
+      </div>
+      <div class="ab">
+        <div class="k b" data-key="b">B</div>
+        <div class="k a" data-key="a">A</div>
+      </div>
+      <div class="ss">
+        <div class="k" data-key="select">SELECT</div>
+        <div class="k" data-key="start">START</div>
+      </div>
+    </div>
+    <p class="sub gap">These light up with the gamepad, and work by touch too.</p>
+  </section>
+
+  <section class="card">
+    <h2>Gamepad buttons</h2>
+    <ol class="how">
+      <li><strong>D-pad</strong> or <strong>left stick</strong>: move.</li>
+      <li><strong>A</strong> or <strong>Y</strong>: Game Boy A. <strong>B</strong> or <strong>X</strong>: Game Boy B.</li>
+      <li><strong>Menu (≡)</strong>: Start. <strong>View</strong>: Select.</li>
+      <li>Keep this page open with the screen on while playing (the page keeps the screen awake).</li>
+      <li>On the Passport, hold <strong>OK</strong> for 2 seconds to save and go back.</li>
+    </ol>
+  </section>
+</main>
+
+<script>
+"use strict";
+const SERVICE = "6b3e0001-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
+const KEYS = "6b3e0002-8f0c-4c7a-9d3e-1a2b3c4d5e6f";
+// Game Boy key bits, as the Passport takes them (Peanut-GB's JOYPAD_*)
+const BIT = { a: 0x01, b: 0x02, select: 0x04, start: 0x08, right: 0x10, left: 0x20, up: 0x40, down: 0x80 };
+const STICK = 0.5;
+
+const $ = (id) => document.getElementById(id);
+if (!navigator.bluetooth) $("noBluetooth").classList.remove("hidden");
+
+let device = null, keysChar = null, connected = false;
+let sent = -1, sending = false;
+let touchBits = 0, padBits = 0;
+let wakeLock = null;
+
+function status(text, kind) {
+  const el = $("linkStatus");
+  el.textContent = text;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+
+// --- the Passport -----------------------------------------------------------
+async function link() {
+  status("Connecting…", "busy");
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE);
+  keysChar = await svc.getCharacteristic(KEYS);
+  connected = true;
+  sent = -1;
+  status("Connected. Play!", "ok");
+  $("connectBtn").textContent = "Disconnect";
+  keepAwake();
+  push();
+}
+
+async function reconnect() {
+  for (let i = 0; i < 5 && device && !connected; i++) {
+    try {
+      await link();
+      return;
+    } catch (e) {
+      status(`Lost the Passport, trying again (${i + 1})…`, "busy");
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+  if (!connected) status("Lost the Passport. Is it still on the Game Boy? Tap Connect.", "bad");
+}
+
+$("connectBtn").addEventListener("click", async () => {
+  if (connected && device) {
+    const d = device;
+    device = null; // no reconnect
+    d.gatt.disconnect();
+    return;
+  }
+  try {
+    // must be the first thing the tap does: Chrome only shows the picker straight after a tap
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+  } catch (err) {
+    status(err.name === "NotFoundError" ? "No Passport picked. Is it on the Game Boy?" : "Bluetooth: " + err.message, "bad");
+    return;
+  }
+  device.addEventListener("gattserverdisconnected", () => {
+    connected = false;
+    keysChar = null;
+    $("connectBtn").textContent = "Connect to Passport";
+    if (device) reconnect();
+    else status("Disconnected.", "");
+  });
+  try {
+    await link();
+  } catch (err) {
+    status("Couldn't connect: " + err.message, "bad");
+  }
+});
+
+// Send the keys when they change; one write at a time, always the newest state.
+async function push() {
+  if (!connected || !keysChar || sending) return;
+  const bits = touchBits | padBits;
+  if (bits === sent) return;
+  sending = true;
+  try {
+    await keysChar.writeValueWithoutResponse(new Uint8Array([bits]));
+    sent = bits;
+  } catch (e) {
+    // a failed write is retried with the next change or tick
+  }
+  sending = false;
+  if ((touchBits | padBits) !== sent) push();
+}
+// also re-send every second, in case a write was lost
+setInterval(() => { sent = -1; push(); }, 1000);
+
+async function keepAwake() {
+  try {
+    if ("wakeLock" in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch (e) { /* not allowed: the screen may turn off */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && connected) keepAwake();
+});
+
+// --- the gamepad --------------------------------------------------------------
+function pressed(gp, i) {
+  const b = gp.buttons[i];
+  return !!b && (b.pressed || b.value > 0.5);
+}
+
+function readPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let gp = null;
+  for (const p of pads) if (p && p.connected) { gp = p; break; }
+  let bits = 0;
+  if (gp) {
+    // standard mapping: 0 A, 1 B, 2 X, 3 Y, 8 View, 9 Menu, 12-15 D-pad up/down/left/right
+    if (pressed(gp, 0) || pressed(gp, 3)) bits |= BIT.a;
+    if (pressed(gp, 1) || pressed(gp, 2)) bits |= BIT.b;
+    if (pressed(gp, 8)) bits |= BIT.select;
+    if (pressed(gp, 9)) bits |= BIT.start;
+    const x = gp.axes[0] || 0, y = gp.axes[1] || 0;
+    if (pressed(gp, 12) || y < -STICK) bits |= BIT.up;
+    if (pressed(gp, 13) || y > STICK) bits |= BIT.down;
+    if (pressed(gp, 14) || x < -STICK) bits |= BIT.left;
+    if (pressed(gp, 15) || x > STICK) bits |= BIT.right;
+  }
+  $("padDot").classList.toggle("on", !!gp);
+  $("padName").textContent = gp ? gp.id.replace(/\s*\(.*\)\s*$/, "") || "Gamepad" : "No gamepad yet";
+  $("padHint").classList.toggle("hidden", !!gp);
+  if (bits !== padBits) {
+    padBits = bits;
+    push();
+  }
+  showKeys();
+}
+
+function showKeys() {
+  const bits = touchBits | padBits;
+  for (const el of document.querySelectorAll(".k")) el.classList.toggle("on", !!(bits & BIT[el.dataset.key]));
+}
+
+// rAF is quick while the page is in front; the interval keeps it going if rAF pauses
+function frame() { readPad(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+setInterval(readPad, 50);
+window.addEventListener("gamepadconnected", readPad);
+window.addEventListener("gamepaddisconnected", readPad);
+
+// --- touch buttons ------------------------------------------------------------
+const touches = new Map(); // pointer id -> key
+function touchUpdate() {
+  let bits = 0;
+  for (const k of touches.values()) bits |= BIT[k];
+  touchBits = bits;
+  showKeys();
+  push();
+}
+for (const el of document.querySelectorAll(".k")) {
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    // touch captures the pointer on the first key: release it, so sliding onto another key works
+    try { if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch (_) {}
+    touches.set(e.pointerId, el.dataset.key);
+    touchUpdate();
+  });
+  el.addEventListener("pointerenter", (e) => {
+    if (touches.has(e.pointerId)) { touches.set(e.pointerId, el.dataset.key); touchUpdate(); }
+  });
+}
+for (const ev of ["pointerup", "pointercancel"])
+  window.addEventListener(ev, (e) => { if (touches.delete(e.pointerId)) touchUpdate(); });
+document.querySelector(".pad").addEventListener("contextmenu", (e) => e.preventDefault());
+</script>
+</body>
+</html>

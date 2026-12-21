@@ -10,6 +10,7 @@ change its settings. Open them in **Chrome on Android**.
 | [search-builder.html](search-builder.html) | none | Pokémon GO search string builder: filters, Pokédex picker, sample strings |
 | [max-particles.html](max-particles.html) | none | Max Particle planner: spots, walks and spends to land in a target range |
 | [spelling.html](spelling.html) | FoloToy AI Passport (Spelling page) | type a spelling list, make each word's sound with a Piper voice in the browser, send list and sounds to the Passport |
+| [gb-pad.html](gb-pad.html) | FoloToy AI Passport (Game Boy firmware) | passes a Bluetooth gamepad paired with the phone (read with Chrome's Gamepad API) on to the Passport's Game Boy; touch buttons too |
 
 Each page needs firmware that includes its settings service. For the Plus+,
 disconnect the device from Pokémon GO first. The GO Plus page can connect while
