@@ -139,6 +139,8 @@
   .alert-row.problem .state { color: var(--danger); font-weight: 600; }
   .alert-row.seen { border-color: var(--warn); }
   .alert-row.seen .state { color: var(--warn); }
+  .alert-row .side { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+  .alert-row button { flex: none; width: auto; min-height: 44px; padding: 8px 14px; font-size: 14px; white-space: nowrap; }
   .alert-summary { font-weight: 600; margin-bottom: 10px; }
   .alert-summary.problem { color: var(--danger); }
   .alert-summary.good { color: var(--ok); }
@@ -507,6 +509,9 @@
   const TOGGLES = Object.keys(FLAGS);
   const CMD_RESTART = 0x01, CMD_ADVERTISE = 0x02, CMD_ACK = 0x03, CMD_TEST = 0x04, CMD_RESET_STATS = 0x05;
   const CMD_TRY_BUZZ = 0x06; // v13: [0x01, 0x06, pattern] buzzes once
+  const CMD_PLUS_POWER = 0x07; // v14: [0x01, 0x07, board << 1 | on], board 0 = Plus+ 1
+  // off switch of a Plus+ row (plus_power.h); 0 = this board can't be switched
+  const POWER = { on: 1, turningOff: 2, off: 3, turningOn: 4 };
   // buzz patterns, numbered as on the hub (alerts.c PATTERNS)
   const BUZZ_PATTERN_NAMES = ["Off", "Short buzz", "Medium buzz (1.5 s)", "Long buzz (2.5 s)", "Two short taps",
     "Three quick taps", "Heartbeat", "Short-long code", "Long-short-long", "Four taps"];
@@ -688,16 +693,17 @@
 
   // ---- alert hub ----
   function renderAlerts(text) {
-    // "index,name,state,problems,acked,age,disc" (disc from firmware v5)
+    // "index,name,state,problems,acked,age,disc,battery,power" (disc from firmware v5, power v14)
     const rows = text.split("\n").filter(Boolean).map((line) => {
-      const [index, name, state, problem, acked, age, disc, bat] = line.split(",");
-      const r = { index: +index, name, state: +state, problem, acked: acked === "1", age: +age, disc: disc === "1", bat: +bat || 0 };
+      const [index, name, state, problem, acked, age, disc, bat, power] = line.split(",");
+      const r = { index: +index, name, state: +state, problem, acked: acked === "1", age: +age, disc: disc === "1", bat: +bat || 0, power: +power || 0 };
       r.dropped = r.state === 3 || r.state === 4; // no signal / disconnected: shown instead of problems
       r.hasProblem = r.problem !== "NONE" && !r.dropped;
       r.alert = (r.hasProblem && !r.acked) || r.disc;
       r.attention = r.hasProblem || r.dropped;
       return r;
     });
+    const focused = document.activeElement && document.activeElement.dataset.power;
     ui.alertList.textContent = "";
     const attention = rows.filter((r) => r.attention);
     const unseen = attention.filter((r) => r.alert).length;
@@ -726,9 +732,28 @@
         : (STATES[r.state] || "") + (r.dropped && !r.disc ? " · seen" : "");
       // Plus+ battery (firmware v9), e.g. "Battery 3.92 V" or "Low battery 3.41 V"
       if (r.bat > 0) state.textContent += " · " + (r.bat < 3450 ? "Low battery " : "Battery ") + (r.bat / 1000).toFixed(2) + " V";
+      if (r.power === POWER.off) state.textContent = "Off";
+      if (r.power === POWER.turningOff) state.textContent = "Turning off…";
+      if (r.power === POWER.turningOn) state.textContent = "Turning on…";
       row.append(name, state);
+      if (r.power) {
+        const turnOn = r.power === POWER.off || r.power === POWER.turningOff;
+        const button = document.createElement("button");
+        button.className = "secondary";
+        button.dataset.power = r.index;
+        button.textContent = turnOn ? "Turn on" : "Turn off";
+        button.setAttribute("aria-label", button.textContent + " " + name.textContent);
+        button.addEventListener("click", () => switchPlus(r.index, turnOn, name.textContent));
+        const side = document.createElement("div");
+        side.className = "side";
+        side.append(state, button);
+        row.append(side);
+      }
       ui.alertList.appendChild(row);
     });
+    // the list is redrawn every 2 s: keep the keyboard focus on the same button
+    const again = focused && ui.alertList.querySelector('[data-power="' + focused + '"]');
+    if (again) again.focus();
   }
 
   function formatAge(sec) {
@@ -1256,6 +1281,18 @@
       busy = false;
       ui.namesNote.textContent = "Save failed: " + err.message;
       ui.namesNote.className = "note bad";
+    }
+  }
+
+  async function switchPlus(index, on, name) {
+    if (!chars.command) return;
+    try {
+      await sendCommand(CMD_PLUS_POWER, (index << 1) | (on ? 1 : 0));
+      await readAlerts();
+      showMessage(on ? "Waking " + name + ". It takes about 10 seconds, then it joins Pokémon GO again."
+        : name + " leaves Pokémon GO and turns off within a few seconds. It stays off until you turn it on here.", "");
+    } catch (err) {
+      showMessage("That didn't work: " + err.message, "bad");
     }
   }
 
